@@ -144,7 +144,7 @@ namespace Lycanworks.Pets
             return clip;
         }
 
-        internal AnimationClip Bake(AnimationClip source)
+        internal AnimationClip Bake(AnimationClip source, bool standing = false)
         {
             var animated = new List<Transform>(mapped);
             foreach (var track in AnimationUtility.GetCurveBindings(source)
@@ -165,28 +165,17 @@ namespace Lycanworks.Pets
                 input.SetSpeed(0);
                 output.SetSourcePlayable(input);
                 graph.Play();
-                return Record(source.name, source.length, animated, f =>
+                return Record(standing ? "VRChat standing pose" : source.name, standing ? 1 : source.length, animated, f =>
                 {
-                    input.SetTime(f * source.length);
+                    input.SetTime(standing ? 0 : f * source.length);
                     graph.Evaluate(0);
-                }, Mathf.Clamp(source.frameRate, 60f, 120f));
+                }, standing ? 2 : Mathf.Clamp(source.frameRate, 60f, 120f));
             }
             finally
             {
                 graph.Destroy();
                 ResetPose();
             }
-        }
-
-        internal AnimationClip Basic(string role, PetCompanion pet)
-        {
-            ResetPose();
-            var pose = new HumanStride(driver, pet, role);
-            return Record("Companion " + role, pose.duration, mapped, phase =>
-            {
-                ResetPose();
-                pose.Pose(phase);
-            });
         }
 
         public void Dispose()

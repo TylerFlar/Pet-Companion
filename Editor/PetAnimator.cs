@@ -25,7 +25,10 @@ namespace Lycanworks.Pets
         const string speed="VelocityMagnitude", scale="ScaleFactor";
         string Ray(string k)=>def.Prefix+k+"_Hit";
         string Depth(string k)=>def.Prefix+k+"_Ratio";
-        internal PetAnimator(PetCompanion d,bool motion)
+        readonly List<string> joints;
+        bool copyMotion=>joints?.Count>0;
+        string live=>def.Prefix+"Following";
+        internal PetAnimator(PetCompanion d,bool motion,List<string> links=null)
         {
             def=d; skeletal=motion;
             // These objects live only on the avatar build clone. NDMF serializes the
@@ -40,6 +43,8 @@ namespace Lycanworks.Pets
                 ac.AddParameter(new AnimatorControllerParameter{name=p,type=Param.Float,defaultFloat=p==range?def.At(def.spawn.magnitude):0});
             ac.AddParameter(new AnimatorControllerParameter{name=scale,type=Param.Float,defaultFloat=1});
             if(d.startDelay>0)ac.AddParameter(intent,Param.Float);
+            joints=links;
+            if(!skeletal&&copyMotion)ac.AddParameter(live,Param.Float);
             foreach(string k in Rays)
             {
                 ac.AddParameter(Ray(k),Param.Bool);
@@ -98,6 +103,7 @@ namespace Lycanworks.Pets
             float duration=1,View view=View.Forward,int landing=-1,bool testing=false,float bend=0)
         {
             var c=Clip(name);
+            if(!skeletal&&copyMotion)Constant<Animator>(c,"",live,!park&&tau>0?1:0,duration);
             Constant<VRCPositionConstraint>(c,NavPath,"FreezeToWorld",park?1:0,duration);
             Constant<VRCPositionConstraint>(c,NavPath,"SmoothingFactor",tau,duration);
             Source<VRCPositionConstraint>(c,NavPath,3,position,duration);
@@ -200,7 +206,8 @@ namespace Lycanworks.Pets
                 // Allow the lateral offset to settle behind the wearer
                 // without slowing the first few strides on the inside.
                 float run=Mathf.InverseLerp(1,4,v);
-                float target=Mathf.Lerp(def.stopDistance,def.followDistance,.985f-.052f*run);
+                // A pet using live steps needs room to stop with the wearer.
+                float target=Mathf.Lerp(def.stopDistance,def.followDistance,copyMotion ? .58f : .985f-.052f*run);
                 foreach(float d in new[]{def.stopDistance,target,Mathf.Lerp(target,def.teleportDistance,.085f),def.teleportDistance})
                 {
                     // Position constraints use a discrete exponential step. A
@@ -292,6 +299,38 @@ namespace Lycanworks.Pets
             layer.defaultWeight=1;
             ac.layers=list;
             return layer.stateMachine;
+        }
+        void LiveMotion()
+        {
+            var sm=Layer("VRChat motion");
+            AnimationClip Blend(string name,float amount)
+            {
+                var clip=Clip(name);
+                foreach(var path in joints)
+                {
+                    Constant<VRCRotationConstraint>(clip,path,"GlobalWeight",amount);
+                    Constant<VRCRotationConstraint>(clip,path,"IsActive",amount);
+                }
+                return clip;
+            }
+            var off=Blend("Pet pose",0);
+            var on=Blend("Wearer motion",1);
+            Motion travel=on;
+            var faster=def.intermediate.Select(g=>g.speed).ToList();
+            if(def.trot)faster.Add(def.trotSpeed);
+            if(def.run)faster.Add(def.runSpeed);
+            if(faster.Count>0)
+                travel=Pace("Blend into supplied gait",new (float,Motion,float)[]{
+                    (0,on,1),(def.authoredSpeed,on,1),(faster.Min(),off,1)});
+            var rest=Node(sm,"Rest",off,1,1);
+            var follow=Node(sm,"Follow",travel,2,1);
+            sm.defaultState=rest;
+            foreach(var t in new[]{Link(rest,follow,0,-1,Gt(live,.5f),Is(stay,false),Is(show)),
+                Link(follow,rest,0,-1,Lt(live,.5f)),Link(follow,rest,0,-1,Is(stay)),Link(follow,rest,0,-1,Is(show,false))})
+            {
+                t.duration=.115f;
+                t.interruptionSource=TransitionInterruptionSource.Destination;
+            }
         }
         void Visibility()
         {
@@ -410,6 +449,17 @@ namespace Lycanworks.Pets
             float trigger=def.probeLength*2.22f/Sight;
             float broad=def.probeLength*2.71f/Sight;
             float imminent=(def.bodyRadius+def.probeLength*.28f)/Sight;
+            // Without a walk clip, there are no steps to borrow at rest.
+            // Let the wearer change direction before using normal recall.
+            const float pause=.6f,still=.05f;
+            var wait=copyMotion ? Node(sm,"Wait for steps",Pause("Wait for steps",id),2,0) : null;
+            if(wait)
+            {
+                Common(wait);
+                To(wait,home,Gt(range,def.At(def.followDistance)));
+                To(wait,home,Gt(speed,still));
+                Link(wait,spawn,0,pause/id.length);
+            }
             if(!skeletal)Detours();
             void Common(State a)
             {
@@ -417,6 +467,11 @@ namespace Lycanworks.Pets
                 To(a,hide,Is(show,false));
                 To(a,spawn,Is(call));
                 To(a,spawn,far);
+                if(wait&&a!=wait&&!idle.Contains(a))
+                {
+                    To(a,home,Lt(speed,still),Gt(range,def.At(def.followDistance)));
+                    To(a,wait,Lt(speed,still));
+                }
             }
             void Next(State[] variants,int i)
             {
@@ -476,6 +531,7 @@ namespace Lycanworks.Pets
                 var a=idle[i];Common(a);
                 void Leave(params Cond[] check)
                 {
+                    if(wait)To(a,wait,check.Concat(new[]{Lt(speed,still)}).ToArray());
                     Turn(a,check.Concat(new[]{Lt(speed,.7f)}).ToArray());
                     // Use the latest sweep on the very first step. A narrow
                     // corner can be out of both rays on the next frame.
@@ -633,6 +689,7 @@ namespace Lycanworks.Pets
             Navigation(ac.layers[0].stateMachine);
             if(def.startDelay>0)Departure();
             if(!skeletal){Ground();Visibility();Shoulders();}
+            if(!skeletal&&copyMotion)LiveMotion();
             EditorUtility.SetDirty(ac);
             return ac;
         }

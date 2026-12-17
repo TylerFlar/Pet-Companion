@@ -14,7 +14,9 @@ namespace Lycanworks.Pets
         readonly Dictionary<AnimationClip, AnimationClip> resolved = new Dictionary<AnimationClip, AnimationClip>();
         readonly List<AnimationClip> owned = new List<AnimationClip>();
         PetClips clips;
+        internal Animator LiveSource { get; private set; }
         HumanSampler human;
+        AnimationClip standing;
         HumanSampler Human => human ?? (human = new HumanSampler(clips));
 
         internal PetMotion(PetCompanion pet) { this.pet = pet; }
@@ -22,7 +24,7 @@ namespace Lycanworks.Pets
         internal void Resolve()
         {
             clips = new PetClips(pet);
-            var suppliedWalk = pet.walk.Length != 0 || clips.Find("walk");
+            if (clips.CopiesWearer(pet)) LiveSource = clips.animator;
             pet.idle = Set("idle", pet.idle);
             pet.walk = Set("walk", pet.walk);
             pet.stay = Set("stay", pet.stay);
@@ -32,8 +34,6 @@ namespace Lycanworks.Pets
             pet.rise = Optional("rise", pet.rise);
             pet.trot = Optional("trot", pet.trot);
             pet.run = Optional("run", pet.run);
-            if (!suppliedWalk && clips.humanoid && !pet.run && !pet.trot && pet.intermediate.Length == 0)
-                pet.run = Default("run");
             PetChecks.Gaits(pet);
             for (int i = 0; i < pet.intermediate.Length; ++i)
                 pet.intermediate[i].clip = Prepare(pet.intermediate[i].clip);
@@ -60,7 +60,8 @@ namespace Lycanworks.Pets
             AnimationClip result;
             if (clips.humanoid)
             {
-                result = Human.Basic(role, pet);
+                if (standing) return standing;
+                result = standing = HumanStride.StandingPose(Human);
             }
             else
             {
@@ -75,18 +76,6 @@ namespace Lycanworks.Pets
             }
             owned.Add(result);
             return result;
-        }
-
-        static void RequirePath(Transform root, string path, string source)
-        {
-            if (string.IsNullOrEmpty(path)) return;
-            foreach (string part in path.Split('/'))
-            {
-                var matches = root.Cast<Transform>().Where(t => t.name == part).ToArray();
-                if (string.IsNullOrEmpty(part) || matches.Length != 1)
-                    throw new ArgumentException(source + " needs one unambiguous bone at “" + path + "” below the pet Animator.");
-                root = matches[0];
-            }
         }
 
         // Imported Generic clips can carry travel on the hips, below an FBX axis
@@ -160,11 +149,10 @@ namespace Lycanworks.Pets
         AnimationClip Prepare(AnimationClip source)
         {
             if (resolved.TryGetValue(source, out var cached)) return cached;
-            if (!(source.length > 0)) throw new ArgumentException("The clip " + source.name + " has no duration.");
+            clips.Validate(source);
             AnimationClip result;
             if (source.isHumanMotion)
             {
-                if (!clips.humanoid) throw new ArgumentException(source.name + " needs a Humanoid Avatar on the pet model.");
                 result = Human.Bake(source);
                 owned.Add(result);
             }
@@ -172,8 +160,6 @@ namespace Lycanworks.Pets
             {
                 var all = AnimationUtility.GetCurveBindings(source);
                 var tracks = all.Where(b => b.type == typeof(Transform)).ToArray();
-                if (tracks.Length == 0) throw new ArgumentException(source.name + " has no skeletal or transform motion.");
-                foreach (string path in tracks.Select(b => b.path).Distinct()) RequirePath(clips.origin, path, source.name);
                 var curves = tracks.Select(b => AnimationUtility.GetEditorCurve(source, b)).ToArray();
                 bool adjusted = InPlace(source, tracks, curves);
                 if (!adjusted && clips.prefix.Length == 0 && all.Length == tracks.Length &&

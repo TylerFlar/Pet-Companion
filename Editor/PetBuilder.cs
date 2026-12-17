@@ -65,7 +65,7 @@ namespace Lycanworks.Pets
             c.IsActive=true;
             return c;
         }
-        static void Frame(PetCompanion spec,Transform root)
+        static List<string> Frame(PetCompanion spec,Transform root,Animator live)
         {
             var home=Child(root,"Home",new Vector3(spec.spawn.x,0,spec.spawn.y));
             // Isolate the integrator from motion inherited from the wearer.
@@ -217,9 +217,16 @@ namespace Lycanworks.Pets
             body.transform.SetParent(frameParent,false);
             body.transform.localPosition=Vector3.up*spec.height;
             body.name=gate?"Model":"Body";
+            var links=live?HumanStride.Connect(root,live):null;
             foreach(var sub in body.GetComponentsInChildren<Animator>(true))Object.DestroyImmediate(sub);
             foreach(var sub in body.GetComponentsInChildren<Animation>(true))Object.DestroyImmediate(sub);
             spec.idle[0].SampleAnimation(body,0);
+            if(links!=null)foreach(string path in links)
+            {
+                var joint=root.Find(path);
+                var c=joint.GetComponent<VRCRotationConstraint>();
+                c.RotationAtRest=joint.localEulerAngles;
+            }
             if(spec.material)body.GetComponentInChildren<Renderer>(true).sharedMaterial=spec.material;
             foreach(var smr in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
@@ -228,6 +235,7 @@ namespace Lycanworks.Pets
                 smr.localBounds=bounds;
             }
             (gate?gate.gameObject:body).SetActive(spec.visibleByDefault);
+            return links;
         }
         internal static Menu NewMenu(string title)
         {
@@ -298,9 +306,9 @@ namespace Lycanworks.Pets
                     if(!controlsOnly)
                     {
                         motion.Resolve();
-                        Frame(settings,root.transform);
-                        Merge(root,new PetAnimator(settings,false).Build(),VRCAvatarDescriptor.AnimLayerType.FX);
-                        Merge(root,new PetAnimator(settings,true).Build(),VRCAvatarDescriptor.AnimLayerType.Gesture);
+                        var links=Frame(settings,root.transform,motion.LiveSource);
+                        Merge(root,new PetAnimator(settings,false,links).Build(),VRCAvatarDescriptor.AnimLayerType.FX);
+                        Merge(root,new PetAnimator(settings,true,links).Build(),VRCAvatarDescriptor.AnimLayerType.Gesture);
                     }
                     foreach(var feature in settings.features)
                         feature.Install(settings,root,controls,controlsOnly);

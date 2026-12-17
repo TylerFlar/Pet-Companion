@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Dynamics.Constraint.Components;
 using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
 using Object = UnityEngine.Object;
@@ -79,6 +80,23 @@ public static class KitRig
         result = PetBuilder.Preview(model);
         Check(Actions(result).Any(c => c.name == "Manual"), "manual selection lost to controller");
         Object.DestroyImmediate(result);
+        var wrong = Make("Walk", .2f);
+        var binding = AnimationUtility.GetCurveBindings(wrong)[0];
+        var curves = AnimationUtility.GetEditorCurve(wrong, binding);
+        AnimationUtility.SetEditorCurve(wrong, binding, null);
+        binding.path = "Missing";
+        AnimationUtility.SetEditorCurve(wrong, binding, curves);
+        var backup = new AnimatorController();
+        backup.AddLayer("Clips");
+        var bank = backup.layers[0].stateMachine;
+        bank.AddState("Walk").motion = wrong;
+        bank.AddState("Stroll").motion = swap;
+        p.walk = Array.Empty<AnimationClip>();
+        p.controller = backup;
+        result = PetBuilder.Preview(model);
+        Check(Actions(result).Any(c => c.name == "Alternate"), "incompatible automatic clip blocked a compatible walk");
+        Object.DestroyImmediate(result);
+        p.walk = new[] { Make("Manual", .4f) };
         p.detectClips = false;
         result = PetBuilder.Preview(model);
         Check(Actions(result).All(c => c.name == "Manual" || c.name == "Hover"), "automatic clips not disabled");
@@ -129,24 +147,78 @@ public static class KitRig
         var before = driver.GetBoneTransform(Bone.LeftUpperLeg).localRotation;
         var first = PetBuilder.Preview(source);
         var motions = Actions(first);
-        Check(motions.Any(c => c.name == "Companion idle") && motions.Any(c => c.name == "Companion run"),
-            "automatic idle/run missing: " + string.Join(",", motions.Select(c => c.name)));
-        var walk = motions.Single(c => c.name == "Companion walk");
+        // A standalone preview has no wearer, so it should show the SDK stance.
+        Check(motions.Length == 1 && motions[0].name == "VRChat standing pose", "unexpected automatic clip");
         var ankle = first.transform.Find(anklePath);
-        var feet = first.transform.Find(Body).parent;
-        var points = Enumerable.Range(0, 41).Select(i =>
-        {
-            walk.SampleAnimation(first, walk.length * i / 40f);
-            return feet.InverseTransformPoint(ankle.position);
-        }).ToArray();
-        var stride = points[0].z - points[20].z;
-        var lift = points.Max(v => v.y) - points[0].y;
-        float slip = Enumerable.Range(0, 21).Max(i =>
-            (points[i] - Vector3.Lerp(points[0], points[20], i / 20f)).magnitude);
-        Debug.Log($"PETKIT Humanoid stride {stride:F4} lift {lift:F4} plant error {slip:F5} m");
-        Check(stride > .03f && lift > .008f && slip < .005f && (points[0]-points[40]).magnitude < .002f,
-            "leg did not plant, lift and loop");
+        var head = first.transform.Find(PathOf(Bone.Head));
+        motions[0].SampleAnimation(first, 0);
+        Vector3 initial = ankle.position;
+        motions[0].SampleAnimation(first, .5f);
+        Check(head.position.y > ankle.position.y + .1f && Vector3.Distance(initial, ankle.position) < .0001f,
+            "the standing pose moved or collapsed");
         Object.DestroyImmediate(first);
+
+        const string Walk = "Packages/com.vrchat.avatars/Samples/AV3 Demo Assets/Animation/ProxyAnim/proxy_walk_forward.anim";
+        var proxy = AssetDatabase.LoadAssetAtPath<AnimationClip>(Walk);
+        if (proxy && proxy.length == 0)
+        {
+            p.walk = new[] { Object.Instantiate(proxy) };
+            try
+            {
+                PetBuilder.Preview(source);
+                throw new Exception("accepted a cloned single-frame walk");
+            }
+            catch (ArgumentException e) when (e.Message.Contains("placeholder")) { }
+            Object.DestroyImmediate(p.walk[0]);
+            p.walk = Array.Empty<AnimationClip>();
+        }
+        var wearer = Object.Instantiate(asset);
+        var ownerAnim = wearer.GetComponent<Animator>();
+        var ownerLeg = ownerAnim.GetBoneTransform(Bone.LeftUpperLeg);
+        var child = PetBuilder.Preview(source, wearer.transform);
+        var leg = child.transform.Find(hipPath);
+        var bindings = child.transform.Find(Body).GetComponentsInChildren<VRCRotationConstraint>(true);
+        var link = leg.GetComponent<VRCRotationConstraint>();
+        Check(bindings.Length >= 15 && bindings.Length <= 22 && link && link.SolveInLocalSpace &&
+            link.Sources[0].SourceTransform == ownerLeg && !link.IsActive &&
+            Quaternion.Angle(leg.localRotation, Quaternion.Euler(link.RotationAtRest)) < .1f,
+            "live leg source or standing rotation");
+        Check(bindings.All(b => b.Sources[0].SourceTransform.IsChildOf(wearer.transform) &&
+            !b.Sources[0].SourceTransform.IsChildOf(child.transform)), "unexpected joint source");
+        var fx = child.GetComponents<ModularAvatarMergeAnimator>()
+            .Single(m => m.layerType == VRCAvatarDescriptor.AnimLayerType.FX).animator;
+        // Both layers have to stop together. Stay and Call must still interrupt a pause.
+        foreach (var merge in child.GetComponents<ModularAvatarMergeAnimator>())
+        {
+            var machine = ((AnimatorController)merge.animator).layers[0].stateMachine;
+            var wait = machine.states.Single(x => x.state.name == "Wait for steps").state;
+            var walk = machine.states.Single(x => x.state.name == "Walk").state;
+            Check(walk.transitions.Any(t => t.destinationState == wait &&
+                t.conditions.Any(c => c.parameter == "VelocityMagnitude" && c.mode == AnimatorConditionMode.Less)),
+                "no stationary fallback");
+            Check(wait.transitions.Any(t => t.hasExitTime && t.destinationState.name == "Arrive" &&
+                Mathf.Abs(t.exitTime * wait.motion.averageDuration - .6f) < .01f), "no delayed recall");
+            foreach (string control in new[] { "Stay", "Call", "Show" })
+                Check(wait.transitions.Any(t => !t.hasExitTime && t.conditions.Any(c => c.parameter == p.Prefix + control)),
+                    "pause ignored " + control);
+        }
+        var on = fx.animationClips.First(c => c.name == "Wearer motion");
+        var off = fx.animationClips.First(c => c.name == "Pet pose");
+        on.SampleAnimation(child, 0);
+        Check(bindings.All(b => b.IsActive && b.GlobalWeight == 1), "motion links did not switch on");
+        off.SampleAnimation(child, 0);
+        Check(bindings.All(b => !b.IsActive && b.GlobalWeight == 0), "motion links did not switch off");
+        Debug.Log($"PETKIT SDK pose, cloned proxy guard and {bindings.Length} live Humanoid joints passed");
+        Object.DestroyImmediate(child);
+        p.copyWearerMotion = false;
+        var glide = PetBuilder.Preview(source, wearer.transform);
+        Check(!glide.transform.Find(Body).GetComponentInChildren<VRCRotationConstraint>(true), "copy opt-out ignored");
+        Check(!glide.GetComponents<ModularAvatarMergeAnimator>()
+            .SelectMany(m => ((AnimatorController)m.animator).layers[0].stateMachine.states)
+            .Any(s => s.state.name == "Wait for steps"), "glide took the live motion path");
+        Object.DestroyImmediate(glide);
+        p.copyWearerMotion = true;
+        Object.DestroyImmediate(wearer);
         var muscle = Muscle();
         p.walk = new[] { muscle };
         var result = PetBuilder.Preview(source);
@@ -158,6 +230,9 @@ public static class KitRig
         float arc = Quaternion.Angle(start, thigh.localRotation);
         Debug.Log($"PETKIT Retargeted thigh swing {arc:F2} degrees, {AnimationUtility.GetCurveBindings(baked).Length} bindings");
         Check(arc > 10f, "motion was not retargeted");
+        Check(!result.GetComponents<ModularAvatarMergeAnimator>()
+            .SelectMany(m => ((AnimatorController)m.animator).layers[0].stateMachine.states)
+            .Any(s => s.state.name == "Wait for steps"), "supplied walk lost independent movement");
         Check(Quaternion.Angle(before, driver.GetBoneTransform(Bone.LeftUpperLeg).localRotation) < .1f &&
             p.walk[0] == muscle && muscle.isHumanMotion, "changed original skeleton or clip");
         Object.DestroyImmediate(result);
@@ -168,6 +243,21 @@ public static class KitRig
         var robot = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VRCAvatarDescriptor>(true)).First();
         using (new OverrideTemporaryDirectoryScope(null))
         {
+            var live = Object.Instantiate(robot);
+            var twin = Object.Instantiate(saved, live.transform, false);
+            twin.name = "Mini";
+            twin.GetComponent<PetCompanion>().walk = Array.Empty<AnimationClip>();
+            AvatarProcessor.ProcessAvatar(live.gameObject);
+            var driven = live.transform.Find("Mini/" + hipPath).GetComponent<VRCRotationConstraint>();
+            Check(driven && driven.Sources[0].SourceTransform == live.GetComponent<Animator>().GetBoneTransform(Bone.LeftUpperLeg),
+                "merged joint source");
+            var liveFx = live.baseAnimationLayers.Single(l => l.type == VRCAvatarDescriptor.AnimLayerType.FX);
+            var active = liveFx.animatorController.animationClips.Distinct()
+                .Where(c => c.name.Contains("Wearer motion")).SelectMany(c => AnimationUtility.GetCurveBindings(c)).ToArray();
+            Check(active.Length >= 30 && active.All(b => b.type == typeof(VRCRotationConstraint) &&
+                b.path.StartsWith("Mini/" + Body + "/") && live.transform.Find(b.path)), "merged live paths");
+            Object.DestroyImmediate(live.gameObject);
+
             var sample = Object.Instantiate(robot);
             sample.gameObject.name = "RigCheck";
             var companion = Object.Instantiate(saved, sample.transform, false);
@@ -187,6 +277,7 @@ public static class KitRig
             var owner = sample.GetComponent<Animator>();
             var ownerBone = owner.GetBoneTransform(Bone.LeftUpperLeg);
             var petBone = sample.transform.Find("Buddy/" + hipPath);
+            Check(!petBone.GetComponent<VRCRotationConstraint>(), "live motion overrode the assigned walk");
             var gesture = sample.baseAnimationLayers.Single(l => l.type == VRCAvatarDescriptor.AnimLayerType.Gesture);
             owner.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             var graph = PlayableGraph.Create("Pet isolation");
@@ -218,7 +309,7 @@ public static class KitRig
             finally { graph.Destroy(); }
             Object.DestroyImmediate(sample.gameObject);
         }
-        Debug.Log("PETKIT Imported Humanoid, generated walk, muscle clip and isolated merged paths passed");
+        Debug.Log("PETKIT Imported Humanoid, live motion, assigned clip and isolated merged paths passed");
     }
 
     public static void Verify()

@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Lycanworks.Pets
 {
-    // Resolve only clips from this model. The wearer's Animator is never a fallback.
+    // Resolve animation assets on the pet or from an explicitly chosen library.
     internal sealed class PetClips
     {
         public readonly Animator animator;
@@ -16,7 +16,7 @@ namespace Lycanworks.Pets
         public readonly string prefix;
         public readonly bool humanoid;
         public readonly RuntimeAnimatorController controller;
-        public readonly List<AnimationClip> discovered = new List<AnimationClip>();
+        readonly HashSet<AnimationClip> skipped = new HashSet<AnimationClip>();
         public readonly Dictionary<string, AnimationClip> chosen = new Dictionary<string, AnimationClip>();
         readonly Dictionary<string, int> ranks = new Dictionary<string, int>();
         public readonly List<string> notes = new List<string>();
@@ -62,8 +62,6 @@ namespace Lycanworks.Pets
             Source(PrefabUtility.GetCorrespondingObjectFromOriginalSource(origin.gameObject));
             foreach (var skin in origin.GetComponentsInChildren<SkinnedMeshRenderer>(true)) Source(skin.sharedMesh);
             foreach (var filter in origin.GetComponentsInChildren<MeshFilter>(true)) Source(filter.sharedMesh);
-            if (discovered.Any(c => c.isHumanMotion) && !humanoid)
-                notes.Add("Humanoid clips need a valid Humanoid Avatar on the pet's Animator.");
         }
 
         void ReadController(RuntimeAnimatorController source)
@@ -102,18 +100,58 @@ namespace Lycanworks.Pets
             foreach (var clip in source.animationClips.Distinct()) Record(clip, "");
         }
 
+        // Auto-detection must never select a similarly named motion for another
+        // skeleton. Manual assignments report the same issue in the Inspector.
+        internal string Problem(AnimationClip clip)
+        {
+            if (!clip) return "Assign a clip or remove the empty slot.";
+            if (!(clip.length > 0))
+                return clip.name.StartsWith("proxy_", StringComparison.OrdinalIgnoreCase)
+                    ? clip.name + " is a VRChat placeholder. Clear the slot or assign a complete animation."
+                    : clip.name + " has no duration. Clear the slot or assign a complete animation.";
+            if (clip.isHumanMotion)
+                return humanoid ? null : clip.name + " needs a Humanoid Avatar on the pet.";
+            var paths = AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Transform))
+                .Select(b => b.path).Distinct().ToArray();
+            if (paths.Length == 0) return clip.name + " has no skeletal or transform motion.";
+            foreach (string path in paths)
+            {
+                if (string.IsNullOrEmpty(path)) continue;
+                var root = origin;
+                foreach (string part in path.Split('/'))
+                {
+                    var matches = root.Cast<Transform>().Where(t => t.name == part).Take(2).ToArray();
+                    if (part.Length == 0 || matches.Length != 1)
+                        return clip.name + " needs one unambiguous bone at “" + path + "” below the pet's animation root.";
+                    root = matches[0];
+                }
+            }
+            return null;
+        }
+
+        internal void Validate(AnimationClip clip)
+        {
+            string problem = Problem(clip);
+            if (problem != null) throw new ArgumentException(problem);
+        }
+
+        internal bool CopiesWearer(PetCompanion pet) =>
+            humanoid && pet.copyWearerMotion && pet.walk.Length == 0 && !Find("walk");
+
         void Consider(AnimationClip clip, string state, int rank)
         {
             if (!clip || clip.name.StartsWith("__preview__", StringComparison.Ordinal) || !(clip.length > 0)) return;
-            bool first = !discovered.Contains(clip);
-            if (first) discovered.Add(clip);
-            if (clip.isHumanMotion && !humanoid) return;
             var key = Classify(state);
             if (key != null) rank += 10;
             else key = Classify(clip.name);
             if (key == null) return;
             if (ranks.TryGetValue(key, out int old) && old >= rank) return;
-            if (!clip.isHumanMotion && !AnimationUtility.GetCurveBindings(clip).Any(b => b.type == typeof(Transform))) return;
+            string problem = Problem(clip);
+            if (problem != null)
+            {
+                if (notes.Count < 3 && skipped.Add(clip)) notes.Add("Skipped clip. " + problem);
+                return;
+            }
             chosen[key] = clip;
             ranks[key] = rank;
         }

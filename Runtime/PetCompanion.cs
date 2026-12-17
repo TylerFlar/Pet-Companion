@@ -20,6 +20,8 @@ namespace Lycanworks.Pets
         public string displayName;
         [Tooltip("Use matching clips from the pet for any unassigned roles. Turn off to use only manual slots and the built-in fallbacks.")]
         public bool detectClips=true;
+        [Tooltip("When this Humanoid has no walk, copy the wearer's steps. Clear this to glide. Assign a full walk clip for independent steps.")]
+        public bool copyWearerMotion=true;
         [Tooltip("Clip source only. Leave empty to read the model's Animator and embedded clips.")]
         public RuntimeAnimatorController controller;
         [Tooltip("Optional imported model to look in for embedded clips. The model itself stays on this GameObject.")]

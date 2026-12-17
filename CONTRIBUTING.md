@@ -26,9 +26,9 @@ Use a disposable Creator Companion Avatars project with the [dependencies](READM
 Unity -batchmode -buildTarget Win64 -projectPath "/path/to/test-project" -executeMethod KitSmoke.RunAll -logFile "/path/to/test.log"
 ```
 
-The test exits Unity on its own. Leave off `-quit` so the playback check has time to run. Look for `PETKIT Returned to Edit Mode with result 0`. The checks use the SDK's example robot, a generated test pet and the installed framework. They cover menu installation and removal, two pets, rig isolation, mobile controls, animation playback, staying in place and recall.
+The test exits Unity on its own. Leave off `-quit` so the playback check has time to run. Look for `PETKIT Returned to Edit Mode with result 0`. The checks use the SDK's example robot, a generated test pet and the installed framework. They cover menu installation and removal, two pets, rig isolation, mobile controls, automatic clip selection, live Humanoid joints, animation playback, staying in place and recall.
 
-For a manual check, build an avatar with the VRChat SDK's **Build & Test**. Try **Stay**, walk away, release **Stay** and use **Call**. Remove the pet and check the avatar again.
+For a manual check, build an avatar with the VRChat SDK's **Build & Test**. Try **Stay**, walk away, release **Stay** and use **Call**. Test an unanimated Humanoid with **Copy Wearer Motion** on, then assign a full walk. Stop out of range. With live motion the pet should pause and return. With a walk clip it should catch up on foot. Remove the pet and check the avatar again.
 
 ## Cut a release
 

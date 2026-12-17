@@ -51,8 +51,10 @@ namespace Lycanworks.Pets
                 else PetChecks.Settings(p);
                 clips = new PetClips(p);
                 PetChecks.Gaits(p);
-                foreach (var group in new[] { p.idle, p.walk, p.stay })
-                    if (group.Any(c => !c)) throw new ArgumentException("Assign a clip to each empty slot, or clear the list to use automatic selection.");
+                foreach (var clip in p.idle.Concat(p.walk).Concat(p.stay).Concat(p.intermediate.Select(g => g.clip)))
+                    clips.Validate(clip);
+                foreach (var clip in new[] { p.turnLeft, p.turnRight, p.settle, p.rise, p.trot, p.run })
+                    if (clip) clips.Validate(clip);
             }
             catch (Exception e) { issue = e.Message; }
         }
@@ -108,17 +110,19 @@ namespace Lycanworks.Pets
                         clips.origin.GetComponent<Animation>() ? "Legacy Animation" : "Transform";
                     EditorGUILayout.LabelField(kind, EditorStyles.boldLabel);
                     if (p.detectClips && clips.controller) EditorGUILayout.LabelField("Controller", clips.controller.name);
-                    EditorGUILayout.LabelField("Idle", Choice("idle", clips.humanoid ? "Generated idle" : "Hover"));
-                    EditorGUILayout.LabelField("Walk", Choice("walk", clips.humanoid ? "Generated stride" : "Glide"));
+                    bool live = clips.CopiesWearer(p);
+                    EditorGUILayout.LabelField("Idle", Choice("idle", clips.humanoid ? "VRChat standing pose" : "Hover"));
+                    EditorGUILayout.LabelField("Walk", Choice("walk", live ? "Wearer motion" : "Glide"));
                     EditorGUILayout.LabelField("Stay", Choice("stay", "First idle clip"));
                     foreach (var role in Roles.Skip(3))
                     {
                         string value = Choice(role, null);
                         if (value != null) EditorGUILayout.LabelField(ObjectNames.NicifyVariableName(role), value);
                     }
-                    if (clips.humanoid && p.walk.Length == 0 && !clips.Find("walk") &&
-                        !p.trot && !p.run && !clips.Find("trot") && !clips.Find("run") && p.intermediate.Length == 0)
-                        EditorGUILayout.LabelField("Run", "Generated stride");
+                    if (live)
+                        EditorGUILayout.HelpBox("This pet copies your steps. If you stop out of range, it waits briefly and returns to you. Assign a Humanoid walk to let it catch up on foot.", MessageType.Info);
+                    else if (p.walk.Length == 0 && !clips.Find("walk") && (clips.animator || p.GetComponentInChildren<SkinnedMeshRenderer>(true)))
+                        EditorGUILayout.HelpBox("This pet will glide. To animate its steps, assign a walk that fits this rig under Animation clips.", MessageType.Info);
                     foreach (var note in clips.notes) EditorGUILayout.HelpBox(note, MessageType.Warning);
                 }
             }
@@ -126,8 +130,10 @@ namespace Lycanworks.Pets
             motion = Section(motion, "Animation clips");
             if (motion)
             {
-                EditorGUILayout.HelpBox("Empty lists use matching clips from the pet. Assign clips in playback order to override them.", MessageType.None);
+                EditorGUILayout.HelpBox("Drag in clips in playback order. The build copies their motion onto the pet and leaves the source clips alone.", MessageType.None);
                 Field("detectClips");
+                if (clips != null && clips.humanoid && p.walk.Length == 0 && !clips.Find("walk"))
+                    Field("copyWearerMotion");
                 if (p.detectClips)
                 {
                     Field("controller");
