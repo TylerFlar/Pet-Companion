@@ -1,0 +1,21 @@
+{
+  "name": "dev.lycanworks.pet-companion",
+  "displayName": "Pet Companion",
+  "version": "1.0.0",
+  "description": "Add a following pet to a VRChat avatar. Works with Humanoid, Generic and static models.",
+  "unity": "2022.3",
+  "author": {
+    "name": "Lycanworks",
+    "email": "howl@lycanworks.com",
+    "url": "https://lycanworks.com"
+  },
+  "license": "MIT",
+  "documentationUrl": "https://github.com/TylerFlar/Pet-Companion#readme",
+  "changelogUrl": "https://github.com/TylerFlar/Pet-Companion/releases",
+  "url": "https://github.com/TylerFlar/Pet-Companion/releases/download/v1.0.0/dev.lycanworks.pet-companion-1.0.0.zip",
+  "vpmDependencies": {
+    "com.vrchat.avatars": ">=3.10.6 <4.0.0-a",
+    "nadena.dev.modular-avatar": ">=1.19.5 <2.0.0-a",
+    "nadena.dev.ndmf": ">=1.15.1 <2.0.0-a"
+  }
+}

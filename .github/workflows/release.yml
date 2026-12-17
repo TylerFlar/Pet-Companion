@@ -1,0 +1,90 @@
+name: Package and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref_type == 'tag' && 'pet-releases' || format('check-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  package:
+    name: Check and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check Unity C# syntax
+        run: dotnet run --project Tools/Syntax --configuration Release
+
+      - name: Test archives, metadata and upgrade rules
+        run: python3 -m unittest discover -s Tools -v
+
+      - name: Build both installers and the VPM listing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            options+=(--tag "$GITHUB_REF_NAME")
+            prior=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+            if [[ -n "$prior" ]]; then
+              gh release download --repo "$GITHUB_REPOSITORY" --pattern index.json --dir "$RUNNER_TEMP/previous"
+              options+=(--previous "$RUNNER_TEMP/previous/index.json")
+            fi
+          fi
+          python3 Tools/package.py "${options[@]}"
+          (cd dist && sha256sum --check SHA256SUMS)
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          test -s "docs/releases/$version.md"
+          cp "docs/releases/$version.md" dist/release.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Pet-Companion
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish tagged release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Pet-Companion
+          path: dist
+
+      - name: Verify files and publish
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          tag="$GITHUB_REF_NAME"
+          gh release create "$tag" --verify-tag --latest \
+            --title "Pet Companion ${tag#v}" --notes-file release.md \
+            Pet-Companion.unitypackage "dev.lycanworks.pet-companion-${tag#v}.zip" index.json SHA256SUMS
+          gh release download "$tag" --dir "$RUNNER_TEMP/published"
+          (cd "$RUNNER_TEMP/published" && sha256sum --check "$GITHUB_WORKSPACE/dist/SHA256SUMS")

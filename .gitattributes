@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.cs text eol=lf
+*.unitypackage binary
+*.zip binary
+*.asmdef text eol=lf
+*.meta text eol=lf
+*.json text eol=lf
+*.py text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.gif binary
+*.png binary
+*.csproj text eol=lf

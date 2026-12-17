@@ -1,0 +1,33 @@
+{
+  "name": "Lycanworks.Pets",
+  "rootNamespace": "Lycanworks.Pets",
+  "references": [
+    "nadena.dev.ndmf.runtime",
+    "VRC.SDKBase",
+    "VRC.SDK3A"
+  ],
+  "includePlatforms": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "LWP_AVATARS",
+    "LWP_NDMF",
+    "LWP_MA"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.vrchat.avatars",
+      "expression": "3.10.6",
+      "define": "LWP_AVATARS"
+    },
+    {
+      "name": "nadena.dev.ndmf",
+      "expression": "1.15.1",
+      "define": "LWP_NDMF"
+    },
+    {
+      "name": "nadena.dev.modular-avatar",
+      "expression": "1.19.5",
+      "define": "LWP_MA"
+    }
+  ]
+}
