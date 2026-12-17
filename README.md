@@ -1,15 +1,10 @@
 # Pet Companion
 
-[Download the Unity package](https://github.com/TylerFlar/Pet-Companion/releases/latest/download/Pet-Companion.unitypackage) · [Install with Creator Companion](#creator-companion) · [Release notes](https://github.com/TylerFlar/Pet-Companion/releases) · [![Package checks](https://github.com/TylerFlar/Pet-Companion/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/TylerFlar/Pet-Companion/actions/workflows/release.yml)
+[Download the Unity package](https://github.com/TylerFlar/Pet-Companion/releases/latest/download/Pet-Companion.unitypackage) · [Install with Creator Companion](#creator-companion) · [Release notes](https://github.com/TylerFlar/Pet-Companion/releases)
 
 Give your VRChat avatar a pet. It waits while you shift around, follows when you walk away and comes back if you get too far ahead.
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/follow.png">
-  <img src="docs/media/follow.gif" alt="A miniature Juniper in red follows Juniper through the snow. She stays behind as Juniper walks away, then returns when called." width="704">
-</picture>
-
-*Both models are Juniper Cerva. The small one uses the generated Humanoid stride. Bring your own model when you install Pet Companion.*
+Bring your own model. The package includes the framework and editor tools.
 
 ## Install
 
