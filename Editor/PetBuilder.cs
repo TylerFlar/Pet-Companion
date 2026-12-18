@@ -17,7 +17,7 @@ using Control=VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu.Control;
 namespace Lycanworks.Pets
 {
     // Both the play yard and the avatar build run this same compiler on an expendable clone.
-    public static class PetBuilder
+    public static partial class PetBuilder
     {
         internal const string NavPath="World/Anchor";
         internal const string FacingPath=NavPath+"/Facing";
@@ -190,7 +190,8 @@ namespace Lycanworks.Pets
                 surface.SetSource(i,sample);
             }
             Constrain<VRCAimConstraint>(heading,root,guide);
-            var ground=Constrain<VRCPositionConstraint>(feet,anchor,floor);
+            var support=spec.activities?.enabled==true?Child(anchor,"Rest"):feet;
+            var ground=Constrain<VRCPositionConstraint>(support,anchor,floor);
             ground.AffectsPositionX=ground.AffectsPositionZ=false;
             ground.AffectsPositionY=true;
             // Compress distance before the contact. A 1 m sensor can now represent the entire recall range.
@@ -245,31 +246,31 @@ namespace Lycanworks.Pets
             return menu;
         }
 
+        static void ControlFor(PetCompanion s,GameObject root,Menu page,string name,bool initial=false,bool saved=false,bool button=false)
+        {
+            string id=s.Prefix+name;
+            root.GetComponent<ModularAvatarParameters>().parameters.Add(new ParameterConfig {
+                nameOrPrefix=id,remapTo="",syncType=ParameterSyncType.Bool,
+                hasExplicitDefaultValue=true,defaultValue=initial?1:0,saved=saved,
+                localOnly=false,bitWidth=1
+            });
+            page.controls.Add(new Control{
+                name=name,type=button?Control.ControlType.Button:Control.ControlType.Toggle,
+                parameter=new Control.Parameter{name=id},value=1
+            });
+        }
         static Menu Controls(PetCompanion s, GameObject root, Menu pets)
         {
             var par=root.AddComponent<ModularAvatarParameters>();
             par.parameters=new List<ParameterConfig>();
-            void Add(Menu menu,string label,string suffix,bool initial=false,bool saved=false,bool button=false)
-            {
-                string id=s.Prefix+suffix;
-                par.parameters.Add(new ParameterConfig {
-                    nameOrPrefix=id,remapTo="",syncType=ParameterSyncType.Bool,
-                    hasExplicitDefaultValue=true,defaultValue=initial?1:0,saved=saved,
-                    localOnly=false,bitWidth=1
-                });
-                menu.controls.Add(new Control{
-                    name=label,type=button?Control.ControlType.Button:Control.ControlType.Toggle,
-                    parameter=new Control.Parameter{name=id},value=1
-                });
-            }
             void Sub(Menu parent,string title,Menu child)
             {
                 parent.controls.Add(new Control{name=title,type=Control.ControlType.SubMenu,subMenu=child});
             }
             var page=NewMenu("Controls");
-            Add(page,"Show","Show",s.visibleByDefault,true);
-            Add(page,"Stay","Stay");
-            Add(page,"Call","Call",false,false,true);
+            ControlFor(s,root,page,"Show",s.visibleByDefault,true);
+            ControlFor(s,root,page,"Stay");
+            ControlFor(s,root,page,"Call",button:true);
             if(s.extras)Sub(page,"Options",s.extras);
             // One installer on the first active attachment owns the avatar's Pets page.
             if(pets.controls.Count==0)
@@ -303,15 +304,32 @@ namespace Lycanworks.Pets
                 var controls=Controls(settings,root,pets?pets:NewMenu("Pets"));
                 using(var motion=new PetMotion(settings))
                 {
+                    PetAnimator fx=null, gesture=null;
                     if(!controlsOnly)
                     {
                         motion.Resolve();
                         var links=Frame(settings,root.transform,motion.LiveSource);
-                        Merge(root,new PetAnimator(settings,false,links).Build(),VRCAvatarDescriptor.AnimLayerType.FX);
-                        Merge(root,new PetAnimator(settings,true,links).Build(),VRCAvatarDescriptor.AnimLayerType.Gesture);
+                        fx=new PetAnimator(settings,false,links);
+                        gesture=new PetAnimator(settings,true,links);
+                        Merge(root,fx.Build(),VRCAvatarDescriptor.AnimLayerType.FX);
+                        Merge(root,gesture.Build(),VRCAvatarDescriptor.AnimLayerType.Gesture);
                     }
                     foreach(var feature in settings.features)
                         feature.Install(settings,root,controls,controlsOnly);
+                    bool active=settings.activities?.enabled==true;
+                    bool audio=HasSounds(settings);
+                    if(active && settings.activities.reactionsToggle)
+                        ControlFor(settings,root,controls,"Reactions",true,true);
+                    if(audio && settings.sounds.muteToggle)
+                        ControlFor(settings,root,controls,"Mute",saved:true);
+                    if(!controlsOnly && audio)
+                    {
+                        Speaker(settings,root.transform);
+                        fx.AudioGate();
+                        gesture.IdleSounds();
+                    }
+                    if(!controlsOnly && active)
+                        Activities(settings,root,fx,gesture);
                 }
                 if(controlsOnly)Object.DestroyImmediate(model);
                 else Object.DestroyImmediate(settings);

@@ -65,6 +65,8 @@ namespace Lycanworks.Pets
         public AnimationClip[] walk=Array.Empty<AnimationClip>();
         public AnimationClip[] stay=Array.Empty<AnimationClip>();
         public AnimationClip turnLeft,turnRight,settle,rise;
+        public PetActivities activities = new PetActivities();
+        public PetSounds sounds = new PetSounds();
         public string Prefix => "LWP_"+id+"_";
         public float Ratio => .81f/teleportDistance;
         public const float SenderSize=.008f;

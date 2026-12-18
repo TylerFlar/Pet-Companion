@@ -6,6 +6,8 @@ using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditor.Animations;
+using VRC.SDK3.Dynamics.Contact.Components;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
@@ -37,6 +39,90 @@ public static class KitGuards
         try { attempt(); }
         catch (Exception e) when (e.Message.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0) { return; }
         throw new Exception("Accepted invalid setup: " + part);
+    }
+
+    static void Feedback(GameObject root)
+    {
+        var copy = Object.Instantiate(root);
+        var pet = copy.transform.Find("First").GetComponent<PetCompanion>();
+        var clip = new AnimationClip { name = "Stand tall" };
+        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Transform), "m_LocalPosition.y"),
+            AnimationCurve.Linear(0, 0, 1, .1f));
+        var a = AudioClip.Create("A", 2400, 1, 24000, false);
+        var b = AudioClip.Create("B", 2400, 1, 24000, false);
+        var first = new PetSound { when=PetSoundEvent.Idle, clips=new[]{a, b} };
+        pet.sounds.events = new[] { first };
+        var built = PetBuilder.Preview(pet.gameObject);
+        Check(built.GetComponentInChildren<AudioSource>(true) && !built.transform.Find("World/Anchor/Rest"),
+            "idle-only sound installed interaction rig");
+        Object.DestroyImmediate(built);
+        first.idleIndex = 1;
+        Block(() => PetBuilder.Preview(pet.gameObject), "idle sound index");
+        first.idleIndex = 0;
+        pet.sounds.events = new[] { first, first };
+        Block(() => PetBuilder.Preview(pet.gameObject), "per slot");
+        var second = new PetSound { when=PetSoundEvent.Answer, clips=new[]{a} };
+        pet.sounds.events = new[] { first, second };
+        pet.sounds.far = pet.sounds.near;
+        Block(() => PetBuilder.Preview(pet.gameObject), "far");
+        pet.sounds.far = 5;
+        var pair = new PetGesture { left=PetHandSign.Fist, right=PetHandSign.Fist,
+            clip=clip, visitors=PetVisitorHands.Together, sounds=new[]{b} };
+        var other = new PetGesture { left=pair.left, right=pair.right, clip=clip, visitors=pair.visitors };
+        pet.activities = new PetActivities { enabled=true, reactionsToggle=true, gestures=new[]{pair,other} };
+        Block(() => PetBuilder.Preview(pet.gameObject), "pair once");
+        other.left = PetHandSign.ThumbsUp;
+        Block(() => PetBuilder.Preview(pet.gameObject), "visitor hand position");
+        other.visitors = PetVisitorHands.None;
+        other.right = PetHandSign.Open;
+        Block(() => PetBuilder.Preview(pet.gameObject), "control riding");
+        other.right = PetHandSign.Point;
+        Block(() => PetBuilder.Preview(pet.gameObject), "directs the pet");
+        other.right = PetHandSign.Neutral;
+        built = PetBuilder.Preview(pet.gameObject);
+        var voice = built.GetComponentsInChildren<AudioSource>(true).Single();
+        Check(!voice.loop && !voice.playOnAwake && voice.volume == .5f && voice.maxDistance == 5 &&
+            voice.GetComponent<VRCSpatialAudioSource>().UseAudioSourceVolumeCurve, "spatial speaker setup");
+        var receivers = built.GetComponentsInChildren<VRCContactReceiver>(true).Where(c =>
+            c.parameter.StartsWith(pet.Prefix+"Together")).ToArray();
+        Check(receivers.Length == 2 && receivers.All(r => !r.allowSelf && r.allowOthers) &&
+            receivers.SelectMany(r => r.collisionTags).OrderBy(n=>n).SequenceEqual(new[]{"HandL","HandR"}),
+            "visitor pair must require two hands");
+        var graphs = built.GetComponents<ModularAvatarMergeAnimator>().Select(m => (AnimatorController)m.animator).ToArray();
+        foreach (var g in graphs)
+        {
+            Check(g.parameters.Single(q => q.name==pet.Prefix+"Reactions").defaultBool, "reactions should start on");
+            var keys = g.parameters.Select(q => q.name).ToArray();
+            Check(keys.Distinct().Count()==keys.Length && !keys.Any(k => k.StartsWith(pet.Prefix+"Wide")),
+                "duplicate or unused hand signals");
+            Check(g.layers.SelectMany(l=>l.stateMachine.states).SelectMany(s=>s.state.transitions)
+                .SelectMany(t=>t.conditions).All(c=>keys.Contains(c.parameter)), "unbound gesture input");
+        }
+        var sounds = graphs.SelectMany(g => g.layers).SelectMany(l=>l.stateMachine.states)
+            .SelectMany(s=>s.state.behaviours).OfType<VRCAnimatorPlayAudio>().ToArray();
+        Check(sounds.Length==10 && sounds.All(s => built.transform.Find(s.SourcePath)==voice.transform) &&
+            sounds.Count(s=>s.StopOnExit && s.Clips.Single()==b)==1 &&
+            sounds.Count(s=>s.Clips.Length==1 && s.Clips[0]==a)==8 &&
+            sounds.Single(s=>s.Clips.Length==2).PlaybackOrder==VRCAnimatorPlayAudio.Order.UniqueRandom,
+            "gesture, idle variations or voice fallback");
+        Object.DestroyImmediate(built);
+        pet.sounds.muteToggle = pet.activities.reactionsToggle = false;
+        built = PetBuilder.Preview(pet.gameObject);
+        Check(built.GetComponent<ModularAvatarParameters>().parameters.Count==3 &&
+            built.GetComponentInChildren<AudioSource>(true), "optional switches required for audio");
+        Object.DestroyImmediate(built);
+        pet.sounds.muteToggle = pet.activities.reactionsToggle = true;
+        Process(copy, true);
+        var empty = copy.transform.Find("First");
+        var names = empty.GetComponent<ModularAvatarParameters>().parameters.Select(q=>q.nameOrPrefix).ToArray();
+        Check(empty.childCount == 0 && names.Length==5 && names.Contains("LWP_First_Reactions") &&
+            names.Contains("LWP_First_Mute") && !empty.GetComponentInChildren<AudioSource>(true) &&
+            !empty.GetComponentInChildren<VRCContactReceiver>(true), "mobile gesture or audio controls");
+        Object.DestroyImmediate(copy);
+        Object.DestroyImmediate(clip);
+        Object.DestroyImmediate(a);
+        Object.DestroyImmediate(b);
+        Debug.Log("PETKIT Audio events, voice fallback, visitor positions, gesture guards and mobile switches passed");
     }
 
     public static void Verify()
@@ -90,6 +176,7 @@ public static class KitGuards
         Object.DestroyImmediate(model);
         Object.DestroyImmediate(result);
 
+        Feedback(root);
         var mobile = Object.Instantiate(root);
         Process(mobile, true);
         var copy = mobile.transform.Find("First");

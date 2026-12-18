@@ -14,7 +14,7 @@ using State=UnityEditor.Animations.AnimatorState;
 namespace Lycanworks.Pets
 {
     // Both playable layers read the same avatar parameters. Only Gesture writes bone transforms.
-    sealed class PetAnimator
+    sealed partial class PetAnimator
     {
         readonly PetCompanion def;
         readonly bool skeletal;
@@ -60,14 +60,32 @@ namespace Lycanworks.Pets
             if(def.liftOnBlend>0)
             {
                 bool moving=def.walk.Contains(clip)||def.run==clip||def.trot==clip||
-                    def.intermediate.Any(k=>k.clip==clip);
+                    def.intermediate.Any(k=>k.clip==clip)||
+                    (interactive&&def.activities.replies.Any(r=>r.action==PetResponse.Stumble&&r.clip==clip));
                 // Two counter-rotating pivots cancel exactly at every key. In a
                 // crossfade, rotation takes the arc while translation takes the
                 // chord. Their difference lifts the sole as the bent leg opens.
                 // This follows the actual Mecanim blend, even on interruptions.
                 float length=def.liftOnBlend*32;
                 float angle=Mathf.Acos(1-def.liftOnBlend/length)*Mathf.Rad2Deg*(moving?1:-1);
-                var q=Quaternion.AngleAxis(angle,Vector3.forward);
+                var axis=Vector3.forward;
+                if(interactive&&reactions!=null)
+                {
+                    // A deep rest transfers weight across a different set of
+                    // supports. Reserve a clearance arc when entering and when
+                    // coming back up into the returning greeting.
+                    if((clip==Reply(PetResponse.KeepWatch)&&reactions.ContainsKey(PetResponse.KeepWatch))||
+                       (clip==Reply(PetResponse.LiftOff)&&reactions.ContainsKey(PetResponse.LiftOff))||
+                       (clip==Reply(PetResponse.Held)&&reactions.ContainsKey(PetResponse.Held))||
+                       (clip==Reply(PetResponse.Listen)&&reactions.ContainsKey(PetResponse.Listen)))
+                        angle=Mathf.Abs(angle);
+                    if(reactions.Any(pair=>pair.Value==clip && (pair.Key==PetResponse.Celebrate ||
+                       pair.Key==PetResponse.ReachLow || pair.Key==PetResponse.ReachHigh ||
+                       pair.Key==PetResponse.LeanIn || pair.Key==PetResponse.Listen ||
+                       pair.Key==PetResponse.Greet || pair.Key==PetResponse.Answer)))
+                        axis=Vector3.right;
+                }
+                var q=Quaternion.AngleAxis(angle,axis);
                 var arm=Vector3.up*length;
                 void Pivot(string key,Vector3 pos,Quaternion rotation)
                 {
@@ -81,6 +99,8 @@ namespace Lycanworks.Pets
             }
             var config=AnimationUtility.GetAnimationClipSettings(c);
             config.loopTime=clip!=def.settle&&clip!=def.rise;
+            if(interactive && (def.activities.replies.Any(r=>r.clip==clip) || def.activities.gestures.Any(g=>g.clip==clip)))
+                config.loopTime=clip.isLooping;
             AnimationUtility.SetAnimationClipSettings(c,config);
             // The source is already continuous. A second continuity pass
             // would change the tangents fitted to these sampled rotations.
@@ -106,10 +126,11 @@ namespace Lycanworks.Pets
             if(!skeletal&&copyMotion)Constant<Animator>(c,"",live,!park&&tau>0?1:0,duration);
             Constant<VRCPositionConstraint>(c,NavPath,"FreezeToWorld",park?1:0,duration);
             Constant<VRCPositionConstraint>(c,NavPath,"SmoothingFactor",tau,duration);
-            Source<VRCPositionConstraint>(c,NavPath,3,position,duration);
+            Source<VRCPositionConstraint>(c,NavPath,interactive?4:3,position,duration);
             Constant<VRCAimConstraint>(c,FacingPath,"FreezeToWorld",lockYaw?1:0,duration);
             Constant<VRCAimConstraint>(c,FacingPath,"SmoothingFactor",turn,duration);
-            Source<VRCAimConstraint>(c,FacingPath,2,target,duration);
+            Source<VRCAimConstraint>(c,FacingPath,interactive?5:2,target,duration);
+            if(interactive && !skeletal) Defaults(c,duration);
             // Keep the first bearing through the turn in case the inside
             // shoulder finds another lip of the same wall. Once straight,
             // sample new normals before the hand-off to normal travel.
@@ -338,6 +359,11 @@ namespace Lycanworks.Pets
             var on=Clip("Show");var off=Clip("Hide");
             Constant<GameObject>(on,BodyPath,"m_IsActive",1);
             Constant<GameObject>(off,BodyPath,"m_IsActive",0);
+            if(interactive&&peers)
+            {
+                Constant<GameObject>(on,HelloPath,"m_IsActive",1);
+                Constant<GameObject>(off,HelloPath,"m_IsActive",0);
+            }
             var visible=Node(sm,"Shown",on,1,1);
             var hidden=Node(sm,"Hidden",off,2,1);
             sm.defaultState=def.visibleByDefault?visible:hidden;
@@ -350,8 +376,9 @@ namespace Lycanworks.Pets
             State Foot(string title,int src,bool paused)
             {
                 var c=Clip(title);
-                Constant<VRCPositionConstraint>(c,FeetPath,"FreezeToWorld",paused?1:0);
-                Source<VRCPositionConstraint>(c,FeetPath,2,src,1);
+                string path=interactive?RestPath:FeetPath;
+                Constant<VRCPositionConstraint>(c,path,"FreezeToWorld",paused?1:0);
+                Source<VRCPositionConstraint>(c,path,2,src,1);
                 return Node(sm,title,c,1+src,paused?2:1);
             }
             var air=Foot("Owner height",0,false);

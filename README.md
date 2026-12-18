@@ -87,6 +87,35 @@ When the pet copies your steps, it stops with you if it's in range. If you stop 
 
 If the feet slide, check **In Place** and **Motion Root**. Under **Stride speeds**, set **Authored Speed** to the distance a walk cycle covers in metres divided by its length in seconds.
 
+## Interactions
+
+Select the pet and turn on **Interactions → Enabled**. It's off by default. Add a **Replies** entry for each animation you have. Most missing replies use the first idle. **Reactions Toggle** gives you a switch in VRChat. **Stay** pauses interactions.
+
+| What you want | What to try |
+| --- | --- |
+| A fist bump, head rub or lift on your palm | Turn on **Accept Touch**. Fit **Touch Height** to the middle of the pet and **Palm Height** to its resting pose. |
+| Pick up the pet | Turn on **Allow Grabbing** and grab near the middle of its body. |
+| Ride on your shoulder or back | Turn on **Ride On Shoulder**. For a back ride, check **Between Shoulders** and fit the offset to your avatar. Hold left thumbs up and right open for 0.8 seconds. Release and repeat to get down. |
+| Send the pet somewhere | Turn on **Investigate Point**. Point your right index finger at the floor for about 0.7 seconds. Lower your hand once the pet turns. |
+| Explore on its own | Turn on **Wander** and set **Idle Seconds**. Pointing and wandering both need an independent walk or glide. |
+| Greet another pet | Give both pets the same **Greeting Tag**. Leave it empty to skip greetings. |
+| Wait while you're away | Use **Watch When Away** for AFK and **Celebrate Return** for coming back after a long Stay. |
+| Stumble on a long sprint | Assign a **Run** clip and a **Stumble** reply. |
+
+### Hand gestures
+
+To make your pet wave when you open both hands, add an entry to **Gestures**. Set **Left** and **Right** to **Open** and drop your wave into **Clip**. Hold the pose for a third of a second. Let go before you try it again.
+
+You can mix signs and give each pair a sound. **Visitors** lets someone else trigger the same reply with their hands **Together** or **Apart**. Adjust the blue circles in the Scene view with **Visitor Scale** and **Visitor Offset**. Visitors need avatar interactions enabled. The pet can tell where their hands are. Only your own finger gestures are available.
+
+### Sounds
+
+Under **Sounds → Events**, pick **Idle** and drop in a clip. Set **Idle Index** to 0 for the first idle or 1 for the second. This works with Interactions off. Add several clips to the same event for variety.
+
+For a voice reply, turn on **Interactions → Answer Voice** and add an **Answer** sound. Say something short and pause. The pet uses your volume and timing. It doesn't record your voice or recognise words. One answer covers every rhythm. You can give **Two Quick** or **Three Spaced** a different sound.
+
+All sounds share one speaker. **Near** sets where the volume starts falling off. **Far** is where it goes quiet. Use **Stop On Exit** for sounds that should end with the pose.
+
 ## Following and limits
 
 Change **Follow and recall** to adjust when the pet starts and stops. The default start distance is 1.65 m. A short delay lets you move around near that line. With its own walk the pet stops at 0.89 m. At 6.35 m it teleports back. Select it in the Scene view to see the distances.
@@ -95,9 +124,11 @@ The pet looks ahead for obstacles and drops. It can steer around a wall, but a c
 
 - **PC** gets the moving pet. **Android and iOS** keep the menu and synced parameters only.
 - Each viewer calculates movement locally. The menu choices sync. The exact path can differ.
-- Allow three synced booleans per pet. The base setup also uses four raycasts, sixteen constraints and two contact components. **Copy Wearer Motion** adds one or two rotation constraints per shared joint, up to 44 more. Assigning a walk or turning off the option skips these constraints. Check the whole avatar in the SDK.
+- Allow three synced booleans per pet. **Reactions Toggle** adds one. **Mute Toggle** adds one when the pet has sounds. The base setup also uses four raycasts, sixteen constraints and two contact components. **Copy Wearer Motion** adds one or two rotation constraints per shared joint, up to 44 more. Assigning a walk or turning off the option skips these constraints. Check the whole avatar in the SDK.
 
-For an extra submenu, assign a VRChat Expressions Menu to **Extras** and put the matching controller and parameters on the pet with Modular Avatar. For custom editor features, see [PetFeature](Runtime/PetFeature.cs).
+Pointing uses a fifth raycast. Grabbing uses a PhysBone. Each visitor hand position adds two receivers. Turn off what you don't use.
+
+For an extra submenu, assign a VRChat Expressions Menu to **Extras** and put the matching controller and parameters on the pet with Modular Avatar. For custom editor features, see [PetFeature](Runtime/PetFeature.cs). **Glass Tap**, **Glass Double Tap** and **Shaken** are for pets with a custom [rolling enclosure](Editor/InteractionRig.cs). You supply the model and its motions.
 
 [Build and test the package](CONTRIBUTING.md) · [Report a problem](https://github.com/TylerFlar/Pet-Companion/issues)
 

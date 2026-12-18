@@ -80,6 +80,51 @@ public static class KitRig
         result = PetBuilder.Preview(model);
         Check(Actions(result).Any(c => c.name == "Manual"), "manual selection lost to controller");
         Object.DestroyImmediate(result);
+        // No avatar-specific extension is needed to assign a response on
+        // a nested Generic clip. Inputs remain outside expression storage.
+        Check(!p.activities.enabled, "old models opted into new contacts");
+        p.activities.enabled = true;
+        p.activities.replies = new[] { new PetActivities.Reply {
+            action = PetResponse.Greet, clip = Make("Wave", .37f)
+        } };
+        result = PetBuilder.Preview(model);
+        Check(result.GetComponent<ModularAvatarParameters>().parameters.Count == 3, "interaction expression cost");
+        var rays=result.GetComponentsInChildren<VRCRaycast>(true);
+        Check(rays.Length == 5, "point ray");
+        var probe=rays.Single(r=>r.Parameter == p.Prefix+"Point");
+        var setting=probe.BehaviorOnMiss;
+        Debug.Log($"PETKIT Pointer uses {setting} ({(int)setting}) on {probe.name} at {probe.Distance} m");
+        Check(setting == VRCRaycast.MissBehavior.DoNothing, "lost point replaced a valid floor hit: "+setting);
+        var pb = result.GetComponentsInChildren<VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone>(true).Single();
+        Check(pb.parameter == p.Prefix+"Grip" && pb.resetWhenDisabled && pb.rootTransform && pb.rootTransform.childCount == 1, "grab handle");
+        foreach (var graph in result.GetComponents<ModularAvatarMergeAnimator>().Select(m => (AnimatorController)m.animator))
+        {
+            var bankNames = graph.parameters.Select(q => q.name).ToArray();
+            Check(bankNames.Distinct().Count() == bankNames.Length, "duplicate inputs");
+            var instrumented = graph.layers.SelectMany(l => l.stateMachine.states).Select(n => n.state).ToArray();
+            Check(instrumented.Any(s => s.name == "Follow point") && instrumented.Any(s => s.name == "Greet neighbour"), "activity states");
+            foreach(var tree in instrumented.Select(s=>s.motion).OfType<BlendTree>())
+                Check(bankNames.Contains(tree.blendParameter), "missing blend input "+tree.blendParameter);
+            foreach (var transition in instrumented.SelectMany(s => s.transitions))
+                Check(transition.destinationState && transition.conditions.All(c => bankNames.Contains(c.parameter)), "unbound transition");
+            foreach (var clip in graph.animationClips.Distinct())
+                foreach (var track in AnimationUtility.GetCurveBindings(clip).Where(t => t.path.Length > 0))
+                    Check(result.transform.Find(track.path), "missing interaction path " + track.path);
+        }
+        var welcome = result.GetComponents<ModularAvatarMergeAnimator>().SelectMany(m => m.animator.animationClips)
+            .First(c => c.name == "Wave");
+        welcome.SampleAnimation(result, .5f);
+        Check(Mathf.Abs(result.transform.Find(Body + "/Rig/Paw").localPosition.y - .37f) < .0001f, "guest motion retarget");
+        Object.DestroyImmediate(result);
+        p.activities = new PetActivities { enabled=true, acceptTouch=false, allowGrabbing=false, rideOnShoulder=false,
+            greetingTag="", investigatePoint=false, wander=false };
+        result = PetBuilder.Preview(model);
+        Check(result.GetComponentsInChildren<VRCRaycast>(true).Length == 4 &&
+            result.GetComponentsInChildren<VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver>(true).Length == 1 &&
+            !result.GetComponentInChildren<VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone>(true), "unwanted activity sensors");
+        Object.DestroyImmediate(result);
+        p.activities = new PetActivities();
+        Debug.Log("PETKIT Optional gestures, contact rig, response clips and unchanged expression cost passed");
         var wrong = Make("Walk", .2f);
         var binding = AnimationUtility.GetCurveBindings(wrong)[0];
         var curves = AnimationUtility.GetEditorCurve(wrong, binding);

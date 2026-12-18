@@ -34,6 +34,13 @@ namespace Lycanworks.Pets
             pet.rise = Optional("rise", pet.rise);
             pet.trot = Optional("trot", pet.trot);
             pet.run = Optional("run", pet.run);
+            if (pet.activities != null && pet.activities.enabled)
+            {
+                for (int i = 0; i < pet.activities.replies.Length; ++i)
+                    pet.activities.replies[i].clip = Prepare(pet.activities.replies[i].clip);
+                foreach (var gesture in pet.activities.gestures)
+                    gesture.clip = Prepare(gesture.clip);
+            }
             PetChecks.Gaits(pet);
             for (int i = 0; i < pet.intermediate.Length; ++i)
                 pet.intermediate[i].clip = Prepare(pet.intermediate[i].clip);

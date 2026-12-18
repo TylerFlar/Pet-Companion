@@ -80,6 +80,27 @@ class PackageTests(unittest.TestCase):
         for name, data in installed.items():
             self.assertEqual(data, (self.root / name).read_bytes(), name)
 
+    def test_changed_script_gets_a_new_import_timestamp(self):
+        def times(data):
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+                return {item.name: item.mtime for item in archive if item.isfile()}
+
+        before = times(self.build()[pack.UNITY_FILE])
+        script = self.root / "Editor/InteractionRig.cs"
+        payload = script.read_bytes()
+        # Same length, path, version and GUID. A reimport still needs to
+        # invalidate this asset without disturbing the rest of the project.
+        script.write_bytes(payload + b"// A\n")
+        first = times(self.build()[pack.UNITY_FILE])
+        script.write_bytes(payload + b"// B\n")
+        second = times(self.build()[pack.UNITY_FILE])
+        changed = {name for name in first if first[name] != second[name]}
+        self.assertEqual(len(changed), 1)
+        self.assertTrue(next(iter(changed)).endswith("/asset"))
+        self.assertEqual(changed, {name for name in before if before[name] != first[name]})
+        script.write_bytes(payload)
+        self.assertEqual(before, times(self.build()[pack.UNITY_FILE]))
+
     def test_tag_and_download_url_must_match_version(self):
         for tag in ("v01.0.0", "v1", "latest", self.tag + "-test", self.tag + ".1"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):

@@ -111,6 +111,25 @@ namespace Lycanworks.Pets
                 throw new ArgumentException("Check height, speeds and start delay. Limit blend lift to a quarter of the body radius.");
             if (p.idle == null || p.walk == null || p.stay == null || p.intermediate == null)
                 throw new ArgumentException("Initialize the clip lists. Use empty lists for automatic selection.");
+            var interactions = p.activities;
+            if (interactions != null && interactions.enabled)
+            {
+                CheckGestures(interactions);
+                if (interactions.replies == null || interactions.replies.Any(r => !r.clip) ||
+                    interactions.replies.GroupBy(r => r.action).Any(group => group.Count() != 1))
+                    throw new ArgumentException("Use each response once. Remove empty response slots.");
+                if (!(interactions.touchHeight >= .08f && interactions.palmHeight >= 0 &&
+                    interactions.voiceThreshold > 0 && interactions.voiceThreshold < 1 &&
+                    interactions.replyCooldown >= 5 && interactions.idleSeconds >= 15) ||
+                    !new[]{interactions.touchHeight,interactions.palmHeight,interactions.shoulderOffset.sqrMagnitude,
+                        interactions.shoulderRotation.sqrMagnitude,interactions.boardingOffset.sqrMagnitude,
+                        interactions.replyCooldown,interactions.idleSeconds}.All(Finite))
+                    throw new ArgumentException("Check the interaction heights, riding pose, voice threshold and timers.");
+                if (!string.IsNullOrEmpty(interactions.greetingTag) &&
+                    !Regex.IsMatch(interactions.greetingTag, @"\A[A-Za-z0-9_]{1,32}\z"))
+                    throw new ArgumentException("Use up to 32 letters, numbers or underscores in the greeting tag.");
+            }
+            CheckSounds(p);
             if (p.features == null || p.features.Any(f => !f) || p.features.Distinct().Count() != p.features.Length)
                 throw new ArgumentException("Assign each feature once. Remove any empty feature slots.");
             if (p.material && (p.GetComponentsInChildren<Renderer>(true).Length != 1 ||
@@ -122,6 +141,55 @@ namespace Lycanworks.Pets
                     throw new ArgumentException("The skin on " + skin.name + " must use the pet's own bones.");
             if (p.GetComponentsInChildren<PetCompanion>(true).Length != 1)
                 throw new ArgumentException("Keep companions beside each other under the avatar. Remove the nested Pet Companion.");
+        }
+
+        static void CheckGestures(PetActivities a)
+        {
+            if (a.gestures == null || a.gestures.Any(g => g == null || !g.clip))
+                throw new ArgumentException("Assign a clip to each gesture or remove the empty gesture.");
+            if (a.gestures.Length == 0) return;
+            if (!(a.gestureHold >= .12f && a.gestureHold <= 2 && a.gestureCooldown >= .25f && a.gestureCooldown <= 30 &&
+                a.visitorScale >= .12f && a.visitorScale <= 3 && Finite(a.visitorOffset.sqrMagnitude)))
+                throw new ArgumentException("Check gesture hold, cooldown and the visitor hand zones.");
+            var pairs = new HashSet<(PetHandSign, PetHandSign)>();
+            var visitors = new HashSet<PetVisitorHands>();
+            foreach (var g in a.gestures)
+            {
+                if (!Enum.IsDefined(typeof(PetHandSign), g.left) || !Enum.IsDefined(typeof(PetHandSign), g.right) ||
+                    !Enum.IsDefined(typeof(PetVisitorHands), g.visitors) ||
+                    (g.left == PetHandSign.Neutral && g.right == PetHandSign.Neutral))
+                    throw new ArgumentException("Choose a gesture for at least one hand.");
+                if (!pairs.Add((g.left, g.right))) throw new ArgumentException("Use each left and right gesture pair once.");
+                if (g.visitors != PetVisitorHands.None && !visitors.Add(g.visitors))
+                    throw new ArgumentException("Use each visitor hand position once.");
+                if (a.rideOnShoulder && g.left == PetHandSign.ThumbsUp && g.right == PetHandSign.Open)
+                    throw new ArgumentException("Left thumbs up and right open already control riding. Pick another pair or turn off riding.");
+                if (a.investigatePoint && g.right == PetHandSign.Point)
+                    throw new ArgumentException("Right point already directs the pet. Pick another sign or turn off Investigate Point.");
+                if (g.sounds != null && g.sounds.Any(c => !c))
+                    throw new ArgumentException("Remove empty gesture sound slots.");
+            }
+        }
+
+        static void CheckSounds(PetCompanion p)
+        {
+            var audio = p.sounds;
+            if (audio == null || audio.events == null || audio.events.Any(e => e == null || e.clips == null ||
+                e.clips.Length == 0 || e.clips.Any(c => !c) || !Enum.IsDefined(typeof(PetSoundEvent), e.when)))
+                throw new ArgumentException("Assign a clip to each sound event or remove the empty entry.");
+            if (!PetBuilder.HasSounds(p)) return;
+            if (!(audio.volume >= 0 && audio.volume <= 1 && audio.near >= .01f && audio.far > audio.near &&
+                Finite(audio.far) && Finite(audio.position.sqrMagnitude)))
+                throw new ArgumentException("Check speaker position and volume. Far must exceed Near.");
+            var used = new HashSet<(PetSoundEvent, int)>();
+            foreach (var e in audio.events)
+            {
+                int index = e.when == PetSoundEvent.Idle ? e.idleIndex : 0;
+                if (index < 0 || index >= Math.Max(p.idle.Length, 1))
+                    throw new ArgumentException("Idle sound index " + index + " has no matching Idle slot. The first slot is 0.");
+                if (!used.Add((e.when, index)))
+                    throw new ArgumentException("Use one entry for " + e.when + " per slot. Put alternatives in its Clips list.");
+            }
         }
 
         internal static void Gaits(PetCompanion p)

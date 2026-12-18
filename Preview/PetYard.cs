@@ -204,7 +204,13 @@ namespace Lycanworks.Pets.Lab
                 (AnimatorController)merges.Single(m=>m.layerType==t).animator;
             var fx=Layer(VRCAvatarDescriptor.AnimLayerType.FX);
             var motion=Layer(VRCAvatarDescriptor.AnimLayerType.Gesture);
-            controller=Own(new AnimatorController{name="Local pet preview",parameters=fx.parameters});
+            // In the client these are separate playables. Preserve inputs
+            // private to either controller when testing them in one Animator.
+            var parameters=fx.parameters.Concat(motion.parameters).GroupBy(p=>p.name).ToArray();
+            foreach(var group in parameters)
+                if(group.Any(p=>p.type!=group.First().type))
+                    throw new InvalidOperationException("Conflicting FX and Gesture types for "+group.Key);
+            controller=Own(new AnimatorController{name="Local pet preview",parameters=parameters.Select(g=>g.First()).ToArray()});
             controller.layers=fx.layers.Concat(motion.layers).ToArray();
             prefix=fx.parameters.Single(p=>p.name.EndsWith("_Show")).name;
             prefix=prefix.Substring(0,prefix.Length-4);

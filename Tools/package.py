@@ -104,7 +104,7 @@ def sources(root, package):
 
 
 def build_unity(assets):
-    """Match the GUID directories from AssetDatabase.ExportPackage. Keep timestamps fixed."""
+    """Reproduce the GUID layout created by AssetDatabase.ExportPackage."""
     buf = io.BytesIO()
     with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0, compresslevel=9) as stream:
         with tarfile.open(fileobj=stream, mode="w", format=tarfile.USTAR_FORMAT) as archive:
@@ -117,6 +117,12 @@ def build_unity(assets):
                     if payload is None:
                         continue
                     header = tarfile.TarInfo(guid + "/" + name)
+                    # Unity preserves the archive's modification times. With a
+                    # single timestamp an upgrade can replace a script on disk
+                    # without rebuilding its DLL. Give changed files distinct,
+                    # repeatable timestamps, rounded to whole FAT time steps.
+                    token = int.from_bytes(hashlib.sha256(payload).digest()[:4], "big")
+                    header.mtime = 946684800 + 2 * (token & 0x0FFFFFFF)
                     header.size = len(payload)
                     archive.addfile(header, io.BytesIO(payload))
     return buf.getvalue()
