@@ -126,15 +126,20 @@ namespace Lycanworks.Pets
             Motion Position(float factor)
             {
                 var c=Clip("Step heights "+factor);
-                void Scale(string path,string axis="y")
+                void Scale(string path,bool depth=false)
                 {
                     var p=root.Find(path).localPosition;
-                    float at=axis=="y"?p.y:p.z;
-                    Constant<Transform>(c,path,"m_LocalPosition."+axis,at*factor);
+                    // Unity evaluates local position as a vector. A Y-only
+                    // binding can zero X and Z, collapsing both shoulders onto
+                    // the centre line and moving the landing checks to the root.
+                    p.y*=factor;
+                    if(depth)p.z*=factor;
+                    for(int i=0;i<3;i++)
+                        Constant<Transform>(c,path,"m_LocalPosition."+"xyz"[i],p[i]);
                 }
-                foreach(var name in new[]{"Ground","Ahead/Drop","Centre","Shoulder L","Shoulder R","Step"})
+                foreach(var name in new[]{"Ground","Ahead/Drop","Centre","Shoulder L","Shoulder R"})
                     Scale(aim+name);
-                Scale(aim+"Step","z");
+                Scale(aim+"Step",true);
                 Scale(BendPath+"/Drop");
                 Scale(BearingPath+"/Ledge L");
                 Scale(BearingPath+"/Ledge R");
@@ -142,9 +147,7 @@ namespace Lycanworks.Pets
                 // Tread origins are relative to the preceding low hit.
                 foreach(var side in new[]{"Left","Right"})
                 {
-                    string path=Probes+side+"/Contact/Tread"+side;
-                    Scale(path);
-                    Scale(path,"z");
+                    Scale(Probes+side+"/Contact/Tread"+side,true);
                 }
                 return c;
             }

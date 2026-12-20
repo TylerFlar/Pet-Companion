@@ -76,6 +76,8 @@ public static class KitTerrain
     static Vector3 previous, goal;
     static int frame, lastFrame = -1, failures, blocked, recalled, misses;
     static float start, end, bend, stop, radius, previousFloor, error, jump, pause, clearance;
+    static Vector2 spawn;
+    static float lead, halfWidth;
     static string last;
     static double began;
 
@@ -212,6 +214,9 @@ public static class KitTerrain
         }
         stop = spec.stopDistance * test.scale;
         radius = spec.bodyRadius * test.scale;
+        halfWidth = spec.bodyRadius;
+        spawn = spec.spawn;
+        lead = Mathf.Min(spec.probeLength * .86f, spec.bodyRadius + .36f);
         yard = new PetYard(pet, 160);
         Object.Destroy(pet);
         var toggle = Option("-terrainToggle");
@@ -240,9 +245,30 @@ public static class KitTerrain
         Debug.Log("TERRAIN start " + test.name);
     }
 
+    // Unity can fill in missing vector components with zero during playback.
+    // Validate the actual offsets, not just the presence of the bindings.
+    static void CheckSensors()
+    {
+        const string route = "World/Sensor Results/Ground/Route/";
+        void Offset(string key, float x, float z)
+        {
+            var v = yard.Owner.Find(key).localPosition;
+            if (Mathf.Abs(v.x - x) > .001f || Mathf.Abs(v.z - z) > .001f)
+                throw new InvalidOperationException($"{key} lost its offset. Got {v}, expected X {x} Z {z}");
+        }
+        Offset("World/Anchor/Compass/Shoulder L", -halfWidth, 0);
+        Offset("World/Anchor/Compass/Shoulder R", halfWidth, 0);
+        Offset("World/Anchor/Compass/Step", 0, -.18f / test.scale);
+        Offset(route + "Pass bearing/Ledge L", -lead, 0);
+        Offset(route + "Pass bearing/Ledge R", lead, 0);
+        Offset(route + "Course/Drop", 0, lead);
+        Offset("Recall/Ground First", spawn.x, spawn.y);
+    }
+
     static void Frame()
     {
         float t = frame / (float)test.fps, dt = 1f / test.fps;
+        if (frame == test.fps || frame == 3 * test.fps) CheckSensors();
         var p = yard.Anchor.position;
         float surface = Height(p);
         var state = states[avatar.GetCurrentAnimatorStateInfo(0).shortNameHash];
