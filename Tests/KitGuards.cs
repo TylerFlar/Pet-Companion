@@ -147,6 +147,11 @@ public static class KitGuards
         var top = host.gameObject.AddComponent<PetCompanion>();
         Block(() => Process(root, false), "wearer");
         Object.DestroyImmediate(top);
+        second.stepUp = 0;
+        Block(() => PetBuilder.Preview(second.gameObject), "step heights");
+        second.stepUp = float.PositiveInfinity;
+        Block(() => PetBuilder.Preview(second.gameObject), "height");
+        second.stepUp = .30f;
         var clip = new AnimationClip { name = "Wrong" };
         AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Missing", typeof(Transform), "m_LocalPosition.x"),
             AnimationCurve.Linear(0,0,1,1));
@@ -170,7 +175,8 @@ public static class KitGuards
         var model = new GameObject("Static");
         model.AddComponent<PetCompanion>();
         var result = PetBuilder.Preview(model);
-        Check(result.GetComponentsInChildren<VRCRaycast>(true).Length == 4, "prop missing probes");
+        Check(result.GetComponentsInChildren<VRCRaycast>(true).Length == 6, "prop missing probes");
+        Check(result.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Length == 20, "base constraint count");
         Check(result.GetComponents<ModularAvatarMergeAnimator>().SelectMany(a => a.animator.animationClips)
             .Any(c => c.name == "Glide"), "prop fallback");
         Object.DestroyImmediate(model);
@@ -203,7 +209,7 @@ public static class KitGuards
             var names = pages[0].subMenu.controls.Select(c => c.name).ToArray();
             Check(names.Length == 2 && names.Contains("First") && names.Contains("Other"), "missing page");
             Check(host.expressionParameters.parameters.Count(p => p.name.StartsWith("LWP_")) == 6, "parameter cross-talk");
-            Check(host.GetComponentsInChildren<VRCRaycast>(true).Length == 8, "two companions");
+            Check(host.GetComponentsInChildren<VRCRaycast>(true).Length == 12, "two companions");
             Object.DestroyImmediate(root);
         }
         Debug.Log("PETKIT Multi-pet page and parameter separation passed");

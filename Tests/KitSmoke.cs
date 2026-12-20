@@ -80,12 +80,18 @@ public static class KitSmoke
         Check(!asset.transform.Find("World/Anchor/Facing/Feet/Body").gameObject.activeSelf,"initial visibility");
         var moves=(AnimatorController)asset.GetComponents<ModularAvatarMergeAnimator>().Single(m=>m.layerType==VRCAvatarDescriptor.AnimLayerType.Gesture).animator;
         var clips=moves.animationClips.Distinct().ToArray();
-        var actions=clips.Where(c=>AnimationUtility.GetCurveBindings(c).Any(b=>b.type==typeof(Transform))).ToArray();
-        var timing=clips.Except(actions).ToArray();
+        var heights=clips.Where(c=>c.name.StartsWith("Step heights ")).ToArray();
+        Check(heights.Length==3 && heights.All(c=>AnimationUtility.GetCurveBindings(c).All(b=>
+            b.type==typeof(Transform)&&b.propertyName.StartsWith("m_LocalPosition.")&&
+            !b.path.Contains("/Body")&&asset.transform.Find(b.path))),"sensor origins only");
+        var actions=clips.Except(heights).Where(c=>AnimationUtility.GetCurveBindings(c).Any(b=>b.type==typeof(Transform))).ToArray();
+        var timing=clips.Except(actions).Except(heights).ToArray();
         Check(actions.Length==6&&new[]{"Low","High","Hop","Skip","Rest","Look"}.All(n=>actions.Count(c=>c.name==n)==1),
             "six unique motions");
-        Check(timing.Length==2&&timing.All(c=>AnimationUtility.GetCurveBindings(c).All(b=>
-            b.type==typeof(Animator)&&b.propertyName==spec.Prefix+"Departure")),"two private timer clips");
+        var controls=timing.Select(c=>AnimationUtility.GetCurveBindings(c).Single()).ToArray();
+        int Controls(string name)=>controls.Count(b=>b.type==typeof(Animator)&&b.propertyName==spec.Prefix+name);
+        Check(timing.Length==5&&Controls("Departure")==2&&Controls("Footing")==3,
+            "two delay clips and three terrain samples on the motion layer");
         Check(moves.parameters.Any(p=>p.name==spec.Prefix+"Departure"&&p.type==AnimatorControllerParameterType.Float),
             "timer parameter");
         Check(Mathf.Approximately(spec.startDelay,.20f)&&timing.Any(c=>Mathf.Approximately(c.length,spec.startDelay)),
@@ -121,7 +127,7 @@ public static class KitSmoke
                 if(pass==1)Object.DestroyImmediate(pet);
                 nadena.dev.ndmf.AvatarProcessor.ProcessAvatar(sample.gameObject);
                 Check(!sample.GetComponentInChildren<PetCompanion>(true),"marker survived NDMF");
-                Check(sample.GetComponentsInChildren<VRCRaycast>(true).Length==(pass==0?4:0),"ray count after merge or removal");
+                Check(sample.GetComponentsInChildren<VRCRaycast>(true).Length==(pass==0?6:0),"ray count after merge or removal");
                 int count=sample.expressionParameters?.parameters?.Count(p=>p.name.StartsWith(prefix)) ?? 0;
                 Check(count==(pass==0?3:0),"parameter count "+count);
                 var menu=sample.expressionsMenu?.controls.SingleOrDefault(c=>c.name=="Pets")?.subMenu;

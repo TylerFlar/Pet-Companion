@@ -120,13 +120,15 @@ All sounds share one speaker. **Near** sets where the volume starts falling off.
 
 Change **Follow and recall** to adjust when the pet starts and stops. The default start distance is 1.65 m. A short delay lets you move around near that line. With its own walk the pet stops at 0.89 m. At 6.35 m it teleports back. Select it in the Scene view to see the distances.
 
-The pet looks ahead for obstacles and drops. It can steer around a wall, but a closed room or a gap between floors can still leave it stuck. Use **Call** to bring it back.
+The pet follows you up and down stairs and ramps. In **Ground and obstacles**, **Step Up** defaults to 30 cm and **Step Down** to 32 cm. These limits apply to each step, so you can change direction halfway up a flight. They stay the same when you resize your avatar in VRChat.
+
+The pet follows the world's colliders. It can steer around a wall, but a closed door, a gap or a disconnected floor can still leave it stuck. Use **Call** to bring it back.
 
 - **PC** gets the moving pet. **Android and iOS** keep the menu and synced parameters only.
 - Each viewer calculates movement locally. The menu choices sync. The exact path can differ.
-- Allow three synced booleans per pet. **Reactions Toggle** adds one. **Mute Toggle** adds one when the pet has sounds. The base setup also uses four raycasts, sixteen constraints and two contact components. **Copy Wearer Motion** adds one or two rotation constraints per shared joint, up to 44 more. Assigning a walk or turning off the option skips these constraints. Check the whole avatar in the SDK.
+- Allow three synced booleans per pet. **Reactions Toggle** adds one. **Mute Toggle** adds one when the pet has sounds. The base setup also uses six raycasts, twenty constraints and two contact components. **Copy Wearer Motion** adds one or two rotation constraints per shared joint, up to 44 more. Assigning a walk or turning off the option skips these constraints. Check the whole avatar in the SDK.
 
-Pointing uses a fifth raycast. Grabbing uses a PhysBone. Each visitor hand position adds two receivers. Turn off what you don't use.
+Pointing uses a seventh raycast. Grabbing uses a PhysBone. Each visitor hand position adds two receivers. Turn off what you don't use.
 
 For an extra submenu, assign a VRChat Expressions Menu to **Extras** and put the matching controller and parameters on the pet with Modular Avatar. For custom editor features, see [PetFeature](Runtime/PetFeature.cs). **Glass Tap**, **Glass Double Tap** and **Shaken** are for pets with a custom [rolling enclosure](Editor/InteractionRig.cs). You supply the model and its motions.
 

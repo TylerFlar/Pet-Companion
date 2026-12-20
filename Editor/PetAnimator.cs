@@ -24,7 +24,10 @@ namespace Lycanworks.Pets
         string intent=>def.Prefix+"Departure";
         const string speed="VelocityMagnitude", scale="ScaleFactor";
         string Ray(string k)=>def.Prefix+k+"_Hit";
+        Cond NoTread(string side)=>Is(Ray("Tread"+side),false);
         string Depth(string k)=>def.Prefix+k+"_Ratio";
+        string Sample(string side)=>def.Prefix+"Sample"+side;
+        string footing=>def.Prefix+"Footing";
         readonly List<string> joints;
         bool copyMotion=>joints?.Count>0;
         string live=>def.Prefix+"Following";
@@ -48,7 +51,9 @@ namespace Lycanworks.Pets
             foreach(string k in Rays)
             {
                 ac.AddParameter(Ray(k),Param.Bool);
-                ac.AddParameter(def.Prefix+k+"_Ratio",Param.Float);
+                ac.AddParameter(new AnimatorControllerParameter{
+                    name=Depth(k),type=Param.Float,defaultFloat=1
+                });
                 ac.AddParameter(def.Prefix+k+"_Distance",Param.Float);
             }
         }
@@ -126,6 +131,9 @@ namespace Lycanworks.Pets
             if(!skeletal&&copyMotion)Constant<Animator>(c,"",live,!park&&tau>0?1:0,duration);
             Constant<VRCPositionConstraint>(c,NavPath,"FreezeToWorld",park?1:0,duration);
             Constant<VRCPositionConstraint>(c,NavPath,"SmoothingFactor",tau,duration);
+            bool place=landing>=0||(!park&&tau==0);
+            Constant<VRCPositionConstraint>(c,NavPath+"/Compass","GlobalWeight",place?0:1,duration);
+            Constant<VRCPositionConstraint>(c,NavPath+"/Compass/Ahead","GlobalWeight",place||view!=View.Forward?0:1,duration);
             Source<VRCPositionConstraint>(c,NavPath,interactive?4:3,position,duration);
             Constant<VRCAimConstraint>(c,FacingPath,"FreezeToWorld",lockYaw?1:0,duration);
             Constant<VRCAimConstraint>(c,FacingPath,"SmoothingFactor",turn,duration);
@@ -370,52 +378,6 @@ namespace Lycanworks.Pets
             To(visible,hidden,Is(show,false));
             To(hidden,visible,Is(show));
         }
-        void Ground()
-        {
-            var sm=Layer("Terrain");
-            State Foot(string title,int src,bool paused)
-            {
-                var c=Clip(title);
-                string path=interactive?RestPath:FeetPath;
-                Constant<VRCPositionConstraint>(c,path,"FreezeToWorld",paused?1:0);
-                Source<VRCPositionConstraint>(c,path,2,src,1);
-                return Node(sm,title,c,1+src,paused?2:1);
-            }
-            var air=Foot("Owner height",0,false);
-            var land=Foot("Follow floor",1,false);
-            var held=Foot("Keep height",1,true);
-            sm.defaultState=air;
-            To(land,held,Is(stay));
-            To(air,held,Is(stay));
-            To(land,air,Is(Ray("Ground"),false));
-            To(air,land,Is(Ray("Ground")));
-            To(held,land,Is(stay,false),Is(Ray("Ground")));
-            To(held,air,Is(stay,false),Is(Ray("Ground"),false));
-        }
-        void Shoulders()
-        {
-            // Sweep the whole width, including between the centre and the
-            // knuckles. The beams reach the centre half a cycle apart.
-            var sm=Layer("Shoulders");
-            var c=Clip("Check the centre and both shoulders");
-            for(int i=0;i<2;i++)
-            {
-                var path=NavPath+"/Compass/Sweep "+(i==0?"L":"R");
-                for(int source=0;source<2;source++)
-                {
-                    float a=i==source?1:0;
-                    float rate=(1-2*a)*10;
-                    var curve=new AnimationCurve(new Keyframe(0,a,rate,rate),
-                        new Keyframe(.10f,1-a,rate,-rate),new Keyframe(.20f,a,-rate,-rate));
-                    AnimationUtility.SetEditorCurve(c,EditorCurveBinding.FloatCurve(path,typeof(VRCPositionConstraint),
-                        $"Sources.source{source}.Weight"),curve);
-                }
-            }
-            var settings=AnimationUtility.GetAnimationClipSettings(c);
-            settings.loopTime=true;
-            AnimationUtility.SetAnimationClipSettings(c,settings);
-            sm.defaultState=Node(sm,"Scan",c,1,1);
-        }
         State[] Variants(AnimatorStateMachine sm,string title,AnimationClip[] source,int column,int row,Motion fx)
         {
             if(!skeletal)return new[]{Node(sm,title,fx,column,row)};
@@ -472,7 +434,6 @@ namespace Lycanworks.Pets
             var close=Gt(range,def.At(def.stopDistance));
             var far=Lt(range,def.At(def.teleportDistance));
             var flank=def.Ratio*.87f;
-            var clear=new[]{Is(Ray("Left"),false),Is(Ray("Right"),false)};
             float trigger=def.probeLength*2.22f/Sight;
             float broad=def.probeLength*2.71f/Sight;
             float imminent=(def.bodyRadius+def.probeLength*.28f)/Sight;
@@ -516,18 +477,26 @@ namespace Lycanworks.Pets
             {
                 void Avoid(State next,params Cond[] when)=>To(a,next,ready.Concat(when).ToArray());
                 Avoid(blocked,Is(Ray("Ground")),Is(Ray("Edge"),false));
+                Avoid(blocked,Is(Ray("Ground")),Lt(footing,.5f));
                 // The side step and the straight stride must share one clock.
                 // Only FX steers the probes. Gesture keeps the feet in phase.
                 if(skeletal)return;
-                Avoid(scanR,Is(Ray("Left")),Lt(Depth("Left"),trigger),Is(Ray("Right"),false));
-                Avoid(scanL,Is(Ray("Right")),Lt(Depth("Right"),trigger),Is(Ray("Left"),false));
+                foreach(var open in new[]{Gt(Sample("Right"),.999f),Is(Ray("TreadRight"))})
+                    Avoid(scanR,NoTread("Left"),Lt(Sample("Left"),trigger),open);
+                foreach(var open in new[]{Gt(Sample("Left"),.999f),Is(Ray("TreadLeft"))})
+                    Avoid(scanL,NoTread("Right"),Lt(Sample("Right"),trigger),open);
                 foreach(var key in new[]{"Left","Right"})
-                    Avoid(def.spawn.x>=0?scanR:scanL,Is(Ray("Left")),Is(Ray("Right")),Lt(Depth(key),broad));
+                    Avoid(def.spawn.x>=0?scanR:scanL,Lt(Sample("Left"),.999f),NoTread("Left"),
+                        Lt(Sample("Right"),.999f),NoTread("Right"),Lt(Sample(key),broad));
             }
             void ContinueIfClear(State from,State to)
             {
-                To(from,to,clear.Concat(new[]{Is(Ray("Edge"))}).ToArray());
-                To(from,to,clear.Concat(new[]{Is(Ray("Ground"),false)}).ToArray());
+                foreach(var l in new[]{Is(Ray("Left"),false),Is(Ray("TreadLeft"))})
+                foreach(var r in new[]{Is(Ray("Right"),false),Is(Ray("TreadRight"))})
+                {
+                    To(from,to,l,r,Is(Ray("Edge")),Gt(footing,.5f));
+                    To(from,to,l,r,Is(Ray("Ground"),false));
+                }
             }
             // Stay always wins, including when the owner teleports or hides the model.
             // Survey one landing per short interval. The anchor is parked and the
@@ -707,7 +676,7 @@ namespace Lycanworks.Pets
             To(up,spawn,Is(call));
             End(up,home,def.rise?1:.01f);
         }
-        internal AnimatorController Build()
+        internal AnimatorController Build(Transform root)
         {
             var layers=ac.layers;
             layers[0].name=def.displayName+(skeletal?" / Motion":" / Follow");
@@ -715,7 +684,16 @@ namespace Lycanworks.Pets
             ac.layers=layers;
             Navigation(ac.layers[0].stateMachine);
             if(def.startDelay>0)Departure();
-            if(!skeletal){Ground();Visibility();Shoulders();}
+            GroundAhead();
+            if(skeletal)WorldHeights(root);
+            if(!skeletal)
+            {
+                Ground();
+                Visibility();
+                Shoulders();
+                SampleShoulder("Left");
+                SampleShoulder("Right");
+            }
             if(!skeletal&&copyMotion)LiveMotion();
             EditorUtility.SetDirty(ac);
             return ac;

@@ -103,11 +103,11 @@ namespace Lycanworks.Pets
                   p.teleportDistance > p.followDistance + .55f && p.teleportDistance < 40))
                 throw new ArgumentException("Leave 10 cm between radius, stop and follow. Put recall at least 55 cm past follow and below 40 m.");
             if (!(p.bodyRadius > 0 && p.obstacleHeight > 0 && p.probeLength > p.bodyRadius + .1f &&
-                  p.probeLength <= p.stopDistance + .01f && p.stepDown > .04f))
+                  p.probeLength <= p.stopDistance + .01f && p.stepUp >= .05f && p.stepDown > .04f))
                 throw new ArgumentException("Keep probe length above the radius plus 10 cm and within stopping distance. Check obstacle and step heights.");
             if (!(p.startDelay >= 0 && p.startDelay <= .65f && p.walkingSpeed > 0 && p.authoredSpeed > 0 &&
                   p.liftOnBlend >= 0 && p.liftOnBlend <= p.bodyRadius * .25f) ||
-                !new[] { p.height, p.obstacleHeight, p.stepDown, p.authoredSpeed, p.walkingSpeed, p.trotSpeed, p.runSpeed }.All(Finite))
+                !new[] { p.height, p.obstacleHeight, p.stepUp, p.stepDown, p.authoredSpeed, p.walkingSpeed, p.trotSpeed, p.runSpeed }.All(Finite))
                 throw new ArgumentException("Check height, speeds and start delay. Limit blend lift to a quarter of the body radius.");
             if (p.idle == null || p.walk == null || p.stay == null || p.intermediate == null)
                 throw new ArgumentException("Initialize the clip lists. Use empty lists for automatic selection.");

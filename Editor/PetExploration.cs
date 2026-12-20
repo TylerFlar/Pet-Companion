@@ -48,8 +48,9 @@ namespace Lycanworks.Pets
         {
             To(state,clear,Is(Ray("Ground"),false));
             To(state,clear,Is(Ray("Edge"),false));
+            To(state,clear,Lt(footing,.5f));
             foreach(var side in new[]{"Left","Right"})
-                To(state,wall,Is(Ray(side)),Lt(Depth(side),minimum/Sight));
+                To(state,wall,Is(Ray(side)),NoTread(side),Lt(Depth(side),minimum/Sight));
         }
         void Explore()
         {
@@ -86,8 +87,9 @@ namespace Lycanworks.Pets
                 Link(look,stop,.08f,exit,Lt(distance,.01f));
                 Link(look,stop,.08f,exit,Is(Ray("Ground"),false));
                 Link(look,stop,.08f,exit,Is(Ray("Edge"),false));
+                Link(look,stop,.08f,exit,Lt(footing,.5f));
                 foreach(var beam in new[]{"Left","Right"})
-                    Link(look,measure,.095f,exit,Is(Ray(beam)),Lt(Depth(beam),clearance/Sight));
+                    Link(look,measure,.095f,exit,Is(Ray(beam)),NoTread(beam),Lt(Depth(beam),clearance/Sight));
                 Link(look,peer,.11f,exit,Gt(distance,def.At(Mathf.Max(.42f,def.bodyRadius*.89f))));
                 Link(look,move,.09f,exit);
                 return look;
@@ -163,8 +165,9 @@ namespace Lycanworks.Pets
             Link(launch,stop,.1f,exit,Gt(distance,def.At(.52f)));
             Link(launch,stop,.1f,exit,Is(Ray("Ground"),false));
             Link(launch,stop,.1f,exit,Is(Ray("Edge"),false));
+            Link(launch,stop,.1f,exit,Lt(footing,.5f));
             foreach(var beam in new[]{"Left","Right"})
-                Link(launch,stop,.1f,exit,Is(Ray(beam)),Lt(Depth(beam),stopAt/Sight));
+                Link(launch,stop,.1f,exit,Is(Ray(beam)),NoTread(beam),Lt(Depth(beam),stopAt/Sight));
             Link(launch,travel,.064f,exit);
             To(travel,stop,Gt(speed,.7f));
             To(travel,stop,Lt(range,def.At(Mathf.Min(3.8f,def.teleportDistance*.8f))));

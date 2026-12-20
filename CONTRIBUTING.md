@@ -24,11 +24,14 @@ Use a disposable Creator Companion Avatars project with the [dependencies](READM
 
 ```sh
 Unity -batchmode -buildTarget Win64 -projectPath "/path/to/test-project" -executeMethod KitSmoke.RunAll -logFile "/path/to/test.log"
+Unity -batchmode -buildTarget Win64 -projectPath "/path/to/test-project" -executeMethod KitTerrain.Run -logFile "/path/to/terrain.log"
 ```
 
 The test exits Unity on its own. Leave off `-quit` so the playback check has time to run. Look for `PETKIT Returned to Edit Mode with result 0`. The checks use the SDK's example robot, a generated test pet and the installed framework. They cover menu installation and removal, two pets, rig isolation, mobile controls, automatic clip selection, live Humanoid joints, animation playback, staying in place and recall. They also check gesture conflicts, hold and release, visitor contacts, sound variations, Mute and the voice reply fallback.
 
 For a manual check, build an avatar with the VRChat SDK's **Build & Test**. Try **Stay**, walk away, release **Stay** and use **Call**. Test an unanimated Humanoid with **Copy Wearer Motion** on, then assign a full walk. Stop out of range. With live motion the pet should pause and return. With a walk clip it should catch up on foot. Remove the pet and check the avatar again.
+
+Run the two commands in order. The terrain test drives the wearer through flights of stairs, a landing, ramps and a reversal. It also checks different avatar sizes and the stopping distance before a gap or a drop. Look for `TERRAIN result 0`. To run a subset, add `-courses up,down,turnUp,turnDown`. To check a particular model, add `-terrainPrefab Assets/Example/Pet.prefab` and optionally `-terrainToggle Name`.
 
 ## Cut a release
 

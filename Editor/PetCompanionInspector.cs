@@ -170,6 +170,7 @@ namespace Lycanworks.Pets
                 Field("bodyRadius");
                 Field("obstacleHeight");
                 Field("probeLength");
+                Field("stepUp");
                 Field("stepDown");
             }
             speed = Section(speed, "Stride speeds");

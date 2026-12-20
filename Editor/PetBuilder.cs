@@ -29,7 +29,7 @@ namespace Lycanworks.Pets
         internal const float LookAhead=2.9f;
         internal const float GuideReach=2.5f;
         internal static readonly string[] LandingSites={"First","Second","Third"};
-        internal static readonly string[] Rays={"Ground","Left","Right","Edge"};
+        internal static readonly string[] Rays={"Ground","Left","Right","Edge","TreadLeft","TreadRight"};
         internal const string Probes="World/Probes/";
         static Transform Child(Transform parent,string name,Vector3 p=default)
         {
@@ -80,6 +80,8 @@ namespace Lycanworks.Pets
             var hits=Child(world,"Sensor Results");
             var gauge=Child(root,"Range Scale");
             var elevation=Vector3.up*spec.obstacleHeight;
+            float sill=Mathf.Min(.09f,Mathf.Min(spec.obstacleHeight,spec.stepUp*.45f));
+            var low=Vector3.up*sill;
             float reach=spec.probeLength, radius=spec.bodyRadius;
             Transform Ray(Transform pivot,string key,Vector3 offset,Vector3 dir,float len)
             {
@@ -89,7 +91,9 @@ namespace Lycanworks.Pets
                 ray.RootTransform=origin;
                 ray.RaycastDirection=dir.normalized;
                 ray.Distance=len;
-                ray.ApplyTransformScale=true;
+                // Vertical clearances are world measurements. Horizontal
+                // sight lines still grow with the avatar's body and stride.
+                ray.ApplyTransformScale=dir!=Vector3.down;
                 ray.RaycastCollisionMode=VRCRaycast.CollisionMode.HitWorlds;
                 ray.BehaviorOnMiss=VRCRaycast.MissBehavior.SnapToEnd;
                 ray.ResultTransform=dst;
@@ -98,27 +102,30 @@ namespace Lycanworks.Pets
                 ray.Parameter=spec.Prefix+key;
                 return dst;
             }
-            // One downward ray always measures the actual supporting surface.
-            // The other three change aim for a straight, a detour or a recall.
-            float y=Mathf.Max(.5f,spec.obstacleHeight*1.7f);
+            // Follow the last surface under the pet independently of the wearer.
+            // These ray results live outside the constrained hierarchy.
+            float y=Mathf.Max(.5f,Mathf.Max(spec.obstacleHeight*1.7f,spec.stepUp+.05f));
             float lead=Mathf.Min(reach*.86f,radius+.36f);
-            var floor=Ray(anchor,"Ground",Vector3.up*y,Vector3.down,y+1.4f);
+            var floor=Ray(compass,"Ground",Vector3.up*y,Vector3.down,y+1.4f);
+            var level=Constrain<VRCPositionConstraint>(compass,anchor,floor);
+            level.AffectsPositionX=level.AffectsPositionZ=false;
             // The last floor sample is independent of the current constraint
             // pass. A steer target under Anchor would introduce a cycle.
-            // Preserve wearer height if there is no floor under the sample.
             var route=Child(floor,"Route");
-            var along=Constrain<VRCPositionConstraint>(route,root);
-            along.AffectsPositionX=along.AffectsPositionZ=false;
             var pass=Child(route,"Pass bearing");
             var course=Child(route,"Course");
             var probes=Child(world,"Probes");
-            var center=Child(compass,"Centre",elevation);
-            var insideL=Child(compass,"Shoulder L",elevation+Vector3.left*radius);
-            var insideR=Child(compass,"Shoulder R",elevation+Vector3.right*radius);
+            // On stairs sample the centre line just behind the feet. The foot
+            // cast can then settle on a tread before the next riser comes into
+            // view, even with a wide stance across a diagonal flight.
+            var trail=Child(compass,"Step",low+Vector3.back*.18f);
+            var center=Child(compass,"Centre",low);
+            var insideL=Child(compass,"Shoulder L",low+Vector3.left*radius);
+            var insideR=Child(compass,"Shoulder R",low+Vector3.right*radius);
             var sweepL=Child(compass,"Sweep L",insideL.localPosition);
             var sweepR=Child(compass,"Sweep R",insideR.localPosition);
-            Constrain<VRCPositionConstraint>(sweepL,insideL,center);
-            Constrain<VRCPositionConstraint>(sweepR,insideR,center);
+            Constrain<VRCPositionConstraint>(sweepL,insideL,center,trail);
+            Constrain<VRCPositionConstraint>(sweepR,insideR,center,trail);
             // Keep a chosen passing line fixed until the inside shoulder clears.
             var L=Quaternion.Euler(0,-90,0)*Vector3.forward;
             var R=Quaternion.Euler(0,90,0)*Vector3.forward;
@@ -146,7 +153,10 @@ namespace Lycanworks.Pets
             }
             var rimL=Rim("Inner edge L",-1);
             var rimR=Rim("Inner edge R",1);
-            var lip=Child(compass,"Ahead",Vector3.up*y+Vector3.forward*lead);
+            var ahead=Child(compass,"Ahead",Vector3.forward*lead);
+            var lip=Child(ahead,"Drop",Vector3.up*y);
+            var reachAhead=Constrain<VRCPositionConstraint>(lip,compass,ahead);
+            reachAhead.AffectsPositionY=false;
             var lipL=Child(pass,"Ledge L",Vector3.up*y+L*lead);
             var lipR=Child(pass,"Ledge R",Vector3.up*y+R*lead);
             var landing=Child(root,"Recall");
@@ -170,7 +180,22 @@ namespace Lycanworks.Pets
             drops.Add(guideDrop);
             var left=Ray(probes,"Left",Vector3.zero,Vector3.forward,sight);
             var right=Ray(probes,"Right",Vector3.zero,Vector3.forward,sight);
-            Ray(probes,"Edge",Vector3.zero,Vector3.down,y+spec.stepDown);
+            // A wide pet can straddle several treads. Measure the next drop
+            // from the preceding sample at the lip, independently of its feet.
+            var edge=Ray(probes,"Edge",Vector3.zero,Vector3.down,y+spec.stepDown);
+            var levelAhead=Constrain<VRCPositionConstraint>(ahead,compass,edge);
+            levelAhead.AffectsPositionX=levelAhead.AffectsPositionZ=false;
+            // Test just beyond the first low hit. A shallow tread has a top
+            // within reach. A tall wall or an unsupported lip does not.
+            void Tread(string side,Transform hit)
+            {
+                var at=Child(probes.Find(side),"Contact");
+                Constrain<VRCPositionConstraint>(at,hit);
+                Ray(at,"Tread"+side,Vector3.up*(spec.stepUp+.002f-sill)+Vector3.forward*.04f,
+                    Vector3.down,spec.stepUp-.01f);
+            }
+            Tread("Left",left);
+            Tread("Right",right);
             Constrain<VRCParentConstraint>(probes.Find("Left"),lines.ToArray());
             Constrain<VRCParentConstraint>(probes.Find("Right"),sweepR,starboard,checkPort,guideRay,rimR);
             Constrain<VRCParentConstraint>(probes.Find("Edge"),drops.ToArray());
@@ -311,8 +336,8 @@ namespace Lycanworks.Pets
                         var links=Frame(settings,root.transform,motion.LiveSource);
                         fx=new PetAnimator(settings,false,links);
                         gesture=new PetAnimator(settings,true,links);
-                        Merge(root,fx.Build(),VRCAvatarDescriptor.AnimLayerType.FX);
-                        Merge(root,gesture.Build(),VRCAvatarDescriptor.AnimLayerType.Gesture);
+                        Merge(root,fx.Build(root.transform),VRCAvatarDescriptor.AnimLayerType.FX);
+                        Merge(root,gesture.Build(root.transform),VRCAvatarDescriptor.AnimLayerType.Gesture);
                     }
                     foreach(var feature in settings.features)
                         feature.Install(settings,root,controls,controlsOnly);

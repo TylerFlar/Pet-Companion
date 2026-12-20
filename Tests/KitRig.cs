@@ -27,7 +27,8 @@ public static class KitRig
         var motion = root.GetComponents<ModularAvatarMergeAnimator>()
             .Single(m => m.layerType == VRCAvatarDescriptor.AnimLayerType.Gesture).animator;
         var clips = motion.animationClips.Distinct()
-            .Where(c => AnimationUtility.GetCurveBindings(c).Any(b => b.type == typeof(Transform))).ToArray();
+            .Where(c => !c.name.StartsWith("Step heights ") &&
+                AnimationUtility.GetCurveBindings(c).Any(b => b.type == typeof(Transform))).ToArray();
         Check(!root.GetComponentInChildren<Animator>(true), "second Animator survived");
         foreach (var c in clips)
         {
@@ -90,7 +91,7 @@ public static class KitRig
         result = PetBuilder.Preview(model);
         Check(result.GetComponent<ModularAvatarParameters>().parameters.Count == 3, "interaction expression cost");
         var rays=result.GetComponentsInChildren<VRCRaycast>(true);
-        Check(rays.Length == 5, "point ray");
+        Check(rays.Length == 7, "point ray");
         var probe=rays.Single(r=>r.Parameter == p.Prefix+"Point");
         var setting=probe.BehaviorOnMiss;
         Debug.Log($"PETKIT Pointer uses {setting} ({(int)setting}) on {probe.name} at {probe.Distance} m");
@@ -119,7 +120,7 @@ public static class KitRig
         p.activities = new PetActivities { enabled=true, acceptTouch=false, allowGrabbing=false, rideOnShoulder=false,
             greetingTag="", investigatePoint=false, wander=false };
         result = PetBuilder.Preview(model);
-        Check(result.GetComponentsInChildren<VRCRaycast>(true).Length == 4 &&
+        Check(result.GetComponentsInChildren<VRCRaycast>(true).Length == 6 &&
             result.GetComponentsInChildren<VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver>(true).Length == 1 &&
             !result.GetComponentInChildren<VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone>(true), "unwanted activity sensors");
         Object.DestroyImmediate(result);

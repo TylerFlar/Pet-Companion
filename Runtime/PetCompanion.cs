@@ -45,9 +45,13 @@ namespace Lycanworks.Pets
         [Min(.25f)] public float followDistance=1.65f;
         [Min(1)] public float teleportDistance=6.35f;
         [Min(.05f)] public float bodyRadius=.26f;
-        [Min(.05f)] public float obstacleHeight=.20f;
+        [Min(.05f),Tooltip("Height of the wall probes during a detour or recall. Forward sweeps also check lower risers.")]
+        public float obstacleHeight=.20f;
         [Min(.2f)] public float probeLength=.84f;
-        [Min(.1f)] public float stepDown=.32f;
+        [Min(.05f),Tooltip("Maximum rise of a single step in metres at normal avatar scale.")]
+        public float stepUp=.30f;
+        [Min(.1f),Tooltip("Maximum drop between consecutive ground samples in metres at normal avatar scale.")]
+        public float stepDown=.32f;
         [Range(0,.65f),Tooltip("Seconds to wait just outside the follow distance. A clear departure can shorten the wait. Zero starts immediately.")]
         public float startDelay=.20f;
         [Min(.05f),Tooltip("Approach pace when the wearer has slowed down or stopped.")] public float walkingSpeed=.72f;
